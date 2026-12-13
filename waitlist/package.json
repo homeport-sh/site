@@ -1,0 +1,45 @@
+{
+  "name": "waitlist",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --bun vite",
+    "build": "bun --bun vite build",
+    "start": "bun .output/server/index.mjs",
+    "compile": "bun --bun vite build && bun run compile:binary",
+    "compile:binary": "bun build --compile --splitting .output/server/compile.mjs --outfile dist/app",
+    "typecheck": "rsc-kit-typegen && tsc --noEmit",
+    "lint": "oxlint src --type-aware --fix",
+    "lint:check": "oxlint src --type-aware --deny-warnings",
+    "test": "bun test tests",
+    "check": "rsc-kit-typegen && tsc --noEmit && oxlint src --type-aware --deny-warnings && bun test tests"
+  },
+  "dependencies": {
+    "@fontsource/instrument-serif": "^5.3.0",
+    "@rsc-kit/core": "^0.54.1",
+    "@rsc-kit/press": "0.54.1",
+    "@t3-oss/env-core": "^0.13.0",
+    "drizzle-orm": "1.0.0-rc.5-ab785fc",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@rsc-kit/mcp": "^0.54.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/bun": "^1.4.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.0.0",
+    "@vitejs/plugin-rsc": "^0.5.34",
+    "drizzle-kit": "1.0.0-rc.5-ab785fc",
+    "nitro": "3.0.261211-rc",
+    "oxc-transform-react": "latest",
+    "oxlint": "^1.81.0",
+    "oxlint-tsgolint": "^7.0.2003",
+    "rsc-kit": "^0.54.1",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.5"
+  }
+}
