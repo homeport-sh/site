@@ -1,0 +1,40 @@
+# Each template, checked as homeport ships it: types, lint, its build, and
+# its tests against a real Postgres (./app migrate from the build included).
+# GitHub's runners, never ours: this repository is public.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  template:
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [waitlist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ${{ matrix.template }}_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    defaults:
+      run:
+        working-directory: ${{ matrix.template }}
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/${{ matrix.template }}_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run check
