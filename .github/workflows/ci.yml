@@ -28,8 +28,11 @@ jobs:
     defaults:
       run:
         working-directory: ${{ matrix.template }}
+    # the build reads the app's variables, as on homeport (a build there
+    # gets them, the database's included)
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/${{ matrix.template }}_test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/${{ matrix.template }}_test
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
