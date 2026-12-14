@@ -1,0 +1,14 @@
+# What the dashboard's New app shows for this template, and asks for:
+# homeport makes and attaches the Postgres database (DATABASE_URL) itself.
+template:
+  title: Waitlist
+  description: A coming-soon page that collects sign-ups into its own Postgres database.
+  needs: [postgres]
+  ask:
+    - name: SITE_TITLE
+      label: Product name
+      help: The page's heading and title.
+    - name: SITE_TAGLINE
+      label: Tagline
+      help: One line under the heading.
+      optional: true
