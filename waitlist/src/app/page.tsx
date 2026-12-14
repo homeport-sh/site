@@ -6,6 +6,9 @@ import { waitlist } from '@/forms/waitlist'
 // to everyone (by homeport's edge), so a visit doesn't wake the app. Only a
 // sign-up does.
 export const revalidate = 3600
+// Never at build: one template build serves every app made from it, and each
+// shows its own name.
+export const prerender = false
 
 export function generateMetadata(): Metadata {
   return { title: env.SITE_TITLE, description: env.SITE_TAGLINE }
