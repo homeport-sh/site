@@ -26,7 +26,9 @@ export const env = createEnv({
   client: {},
   runtimeEnv: { ...processEnv, ...import.meta.env },
   emptyStringAsUndefined: true,
-  // A build machine without the app's variables: SKIP_ENV_VALIDATION=1
-  // builds anyway, and the server checks them when it starts.
+  // The build (package.json) sets SKIP_ENV_VALIDATION=1: homeport builds
+  // without the database's variables, which are the running app's, and a
+  // template's build is shared by every app made from it. The server checks
+  // them when it starts (instrumentation.ts).
   skipValidation: !!processEnv.SKIP_ENV_VALIDATION,
 })
