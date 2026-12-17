@@ -38,7 +38,7 @@ the save all read that list.
 | `ADMIN_PASSWORD` | signs you in at `/admin`; 10 characters or more |
 | `SITE_TITLE`, `SITE_TAGLINE` | the first page's heading and the line under it |
 | `SITE_LAYOUT` | what the first page starts as: `waitlist`, `coming-soon`, `blank` |
-| `AWS_*` | a public bucket for images, set by homeport when one is attached. Without it, an image is given by its address |
+| `AWS_PUBLIC_*` | a public bucket for images, set by homeport when you add public storage (Storage tab). Without it, an image is given by its address |
 
 ## Working on it
 

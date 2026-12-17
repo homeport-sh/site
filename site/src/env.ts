@@ -19,15 +19,16 @@ export const env = createEnv({
     SITE_TITLE: z.string().trim().min(1).max(80).default('Something new is coming'),
     SITE_TAGLINE: z.string().trim().max(200).default('Leave your email and we will tell you the day it opens.'),
     SITE_LAYOUT: z.enum(['waitlist', 'coming-soon', 'blank']).default('waitlist'),
-    // A public bucket for images. homeport sets these when one is attached;
-    // without it the editor takes an image's address instead of a file.
-    AWS_BUCKET: z.string().optional(),
-    AWS_ENDPOINT: z.url().optional(),
-    AWS_REGION: z.string().default('auto'),
-    AWS_ACCESS_KEY_ID: z.string().optional(),
-    AWS_SECRET_ACCESS_KEY: z.string().optional(),
+    // A public bucket for images: homeport sets these when one is attached
+    // (Storage, Public storage). Without it the editor takes an image's
+    // address instead of a file.
+    AWS_PUBLIC_BUCKET: z.string().optional(),
+    AWS_PUBLIC_ENDPOINT: z.url().optional(),
+    AWS_PUBLIC_DEFAULT_REGION: z.string().optional(),
+    AWS_PUBLIC_ACCESS_KEY_ID: z.string().optional(),
+    AWS_PUBLIC_SECRET_ACCESS_KEY: z.string().optional(),
     // Where the bucket's files are served from.
-    AWS_URL: z.url().optional(),
+    AWS_PUBLIC_URL: z.url().optional(),
   },
   clientPrefix: 'VITE_',
   client: {},

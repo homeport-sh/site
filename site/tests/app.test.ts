@@ -12,6 +12,7 @@ import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
 import { attempt, rateKey } from '../src/lib/rate-limit'
 import { deleteImage } from '../src/site/images'
+import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { createPage, deletePage, savePage, slugRefusal } from '../src/site/pages'
 import { join } from '../src/site/signups'
@@ -197,6 +198,17 @@ describe('blocks', () => {
 })
 
 describe('images', () => {
+  test('reads the public bucket homeport attaches, by the names it sets', () => {
+    const set = {
+      AWS_PUBLIC_BUCKET: 'b', AWS_PUBLIC_ENDPOINT: 'https://s3.example', AWS_PUBLIC_DEFAULT_REGION: 'auto',
+      AWS_PUBLIC_ACCESS_KEY_ID: 'k', AWS_PUBLIC_SECRET_ACCESS_KEY: 's', AWS_PUBLIC_URL: 'https://files.example/',
+    }
+    expect(bucketOf(set)).toEqual({ bucket: 'b', endpoint: 'https://s3.example', region: 'auto', accessKeyId: 'k', secretAccessKey: 's', url: 'https://files.example' })
+    // a private bucket's names are not where images go: anyone may read them
+    expect(bucketOf({ AWS_BUCKET: 'b', AWS_ENDPOINT: 'https://s3.example', AWS_ACCESS_KEY_ID: 'k', AWS_SECRET_ACCESS_KEY: 's', AWS_URL: 'https://x' })).toBeNull()
+    expect(bucketOf({ ...set, AWS_PUBLIC_URL: undefined })).toBeNull()
+  })
+
   test('a photo is sent no wider or taller than a screen shows, and a small one as it is', () => {
     expect(fitted(6000, 4000)).toEqual([2400, 1600])
     expect(fitted(3000, 6000)).toEqual([1200, 2400])
