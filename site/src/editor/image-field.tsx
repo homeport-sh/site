@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { fetchQuery } from '@rsc-kit/core/queryClient'
 import { keepImage, listImages, signImage } from '@/server/editor'
+import { shrink } from './shrink'
 
 type Image = { url: string; name: string }
 
@@ -18,7 +19,7 @@ export function ImageField({ value, onChange, uploads, label }: { value: string;
     try {
       const signed = (await signImage()).data
       if (!signed) throw new Error()
-      const put = await fetch(signed.url, { method: 'PUT', body: file })
+      const put = await fetch(signed.url, { method: 'PUT', body: await shrink(file) })
       if (!put.ok) throw new Error()
       const kept = await keepImage({ key: signed.key, name: file.name })
       if (kept.data) onChange(kept.data.url)
