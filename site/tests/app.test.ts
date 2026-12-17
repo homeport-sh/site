@@ -8,8 +8,11 @@ import { installVersionSource } from '@rsc-kit/core/changed'
 import { createTestApp } from '@rsc-kit/core/testing'
 import { blocks, check, specs } from '../src/blocks'
 import { drawingKey } from '../src/blocks/spec'
+import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
 import { attempt, rateKey } from '../src/lib/rate-limit'
+import { deleteImage } from '../src/site/images'
+import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { createPage, deletePage, savePage, slugRefusal } from '../src/site/pages'
 import { join } from '../src/site/signups'
@@ -191,6 +194,43 @@ describe('blocks', () => {
     const spec = specs().text
     expect(drawingKey('text', spec, { body: 'b', heading: 'a', id: '1' })).toBe(drawingKey('text', spec, { id: '2', heading: 'a', body: 'b' }))
     expect(drawingKey('text', spec, { heading: 'a' })).not.toBe(drawingKey('text', spec, { heading: 'b' }))
+  })
+})
+
+describe('images', () => {
+  test('reads the public bucket homeport attaches, by the names it sets', () => {
+    const set = {
+      AWS_PUBLIC_BUCKET: 'b', AWS_PUBLIC_ENDPOINT: 'https://s3.example', AWS_PUBLIC_DEFAULT_REGION: 'auto',
+      AWS_PUBLIC_ACCESS_KEY_ID: 'k', AWS_PUBLIC_SECRET_ACCESS_KEY: 's', AWS_PUBLIC_URL: 'https://files.example/',
+    }
+    expect(bucketOf(set)).toEqual({ bucket: 'b', endpoint: 'https://s3.example', region: 'auto', accessKeyId: 'k', secretAccessKey: 's', url: 'https://files.example' })
+    // a private bucket's names are not where images go: anyone may read them
+    expect(bucketOf({ AWS_BUCKET: 'b', AWS_ENDPOINT: 'https://s3.example', AWS_ACCESS_KEY_ID: 'k', AWS_SECRET_ACCESS_KEY: 's', AWS_URL: 'https://x' })).toBeNull()
+    expect(bucketOf({ ...set, AWS_PUBLIC_URL: undefined })).toBeNull()
+  })
+
+  test('a photo is sent no wider or taller than a screen shows, and a small one as it is', () => {
+    expect(fitted(6000, 4000)).toEqual([2400, 1600])
+    expect(fitted(3000, 6000)).toEqual([1200, 2400])
+    expect(fitted(800, 600)).toEqual([800, 600])
+    expect(fitted(9000, 1)).toEqual([2400, 1])
+  })
+
+  test('one a page shows is not deleted, and says which page; one no page shows is', async () => {
+    const url = 'https://images.example/uploads/cat'
+    const [{ id }] = await db`insert into images (url, name) values (${url}, 'cat.webp') returning id`
+    const result = await createPage({
+      ...draft('cats', 'Our cats', false),
+      content: [{ type: 'image', props: { id: 'image-1', src: url, alt: '', caption: '' } }],
+    })
+    if (!('page' in result)) throw new Error(result.refused)
+    await expect(deleteImage(id)).rejects.toThrow('“Our cats” shows this image. Take it off that page first.')
+    expect(await db`select 1 from images where id = ${id}`).toHaveLength(1)
+    await deletePage(result.page.id)
+    await deleteImage(id)
+    expect(await db`select 1 from images where id = ${id}`).toHaveLength(0)
+    // gone already: nothing to do
+    await deleteImage(id)
   })
 })
 

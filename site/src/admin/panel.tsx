@@ -11,9 +11,11 @@ import { auth, currentUser } from '@/auth'
 import { database } from '@/db'
 import { images, pages, signups, type Image, type Page, type Signup } from '@/db/schema'
 import { env } from '@/env'
+import { deleteImage } from '@/site/images'
 import { layouts, type Layout } from '@/site/layouts'
 import { addressOf, createPage, deletePage, pageById, savePage, type Saved } from '@/site/pages'
 import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
+import { ImageUpload } from './image-upload'
 import { rows } from './rows'
 
 const saved = (result: Saved): Page => {
@@ -91,23 +93,20 @@ const imagesResource = defineResource<Image>()({
   key: 'id',
   title: 'name',
   icon: ImageIcon,
-  description: 'A deleted image disappears from the pages that show it.',
+  description: 'Images you have uploaded. One that a page shows can only be deleted once it is off that page.',
   table: (col) => [
     col.text('url').label('Image').cell((_, row) => <img src={row.url} alt="" loading="lazy" className="h-10 rounded" />),
     col.text('name').searchable().sortable(),
     col.date('createdAt').label('Added').sortable(),
   ],
   form: z.object({ name: z.string().trim().min(1).max(300), url: z.string() }),
-  fields: { url: { type: 'image', label: 'Image', storage: bucket, accept: IMAGES, maxSize: LARGEST } },
+  fields: { url: { type: 'custom', component: ImageUpload, label: 'Image', storage: bucket, accept: IMAGES, maxSize: LARGEST } },
   can: { create: hasBucket },
   source: {
     ...rows<Image>(images),
     create: async (values) => (await database().insert(images).values(values).returning())[0],
     update: async (id, values) => (await database().update(images).set(values).where(eq(images.id, id)).returning())[0],
-    delete: async (id) => {
-      const [gone] = await database().delete(images).where(eq(images.id, id)).returning()
-      if (gone && hasBucket()) await bucket.remove(gone.url)
-    },
+    delete: deleteImage,
   },
 })
 
