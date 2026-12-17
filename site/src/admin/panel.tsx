@@ -1,0 +1,122 @@
+import { eq } from 'drizzle-orm'
+import { FileText, Image as ImageIcon, Mail } from 'lucide-react'
+import * as z from 'zod'
+import { fieldErrors } from '@rsc-kit/core/action'
+import Link from '@rsc-kit/core/Link'
+import { redirect } from '@rsc-kit/core/redirect'
+import { defineResource } from '@rsc-kit/press'
+import { definePanel } from '@rsc-kit/press/admin'
+import { shadcn } from '@rsc-kit/press/shadcn'
+import { auth, currentUser } from '@/auth'
+import { database } from '@/db'
+import { images, pages, signups, type Image, type Page, type Signup } from '@/db/schema'
+import { env } from '@/env'
+import { layouts, type Layout } from '@/site/layouts'
+import { addressOf, createPage, deletePage, pageById, savePage, type Saved } from '@/site/pages'
+import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
+import { rows } from './rows'
+
+const saved = (result: Saved): Page => {
+  if ('page' in result) return result.page
+  return fieldErrors({ [result.field ?? 'title']: result.refused })
+}
+
+const editorOf = (page: Page) => `/admin/pages/${page.id}` as const
+const layoutNames = Object.keys(layouts) as [Layout, ...Layout[]]
+
+// A new page is named and given a layout here; its edit page is the visual
+// editor (src/app/admin/pages/[id]/page.tsx), which wins over the panel's.
+const pagesResource = defineResource<Page>()({
+  name: 'pages',
+  key: 'id',
+  title: 'title',
+  icon: FileText,
+  table: (col) => [
+    col
+      .text('title')
+      .searchable()
+      .sortable()
+      .cell((_, row) => <Link href={editorOf(row)} className="underline-offset-4 hover:underline">{row.title}</Link>),
+    col.text('slug').label('Address').searchable().sortable().cell((_, row) => addressOf(row.slug)),
+    col.boolean('published').sortable(),
+    col.date('updatedAt').label('Last saved').sortable(),
+  ],
+  form: z.object({
+    title: z.string().trim().min(1).max(200),
+    slug: z.string().trim().min(1).max(200),
+    layout: z.enum(layoutNames),
+  }),
+  fields: {
+    slug: { label: 'Address', description: 'Without the leading slash: about, or pricing/teams. home is the front page.' },
+    layout: { label: 'Start from', options: layoutNames.map((value) => ({ value, label: layouts[value].label })) },
+  },
+  source: {
+    ...rows<Page>(pages),
+    // Straight into the editor: a page that was only named is not finished.
+    create: async ({ title, slug, layout }) =>
+      redirect(editorOf(saved(await createPage({ title, slug, description: '', published: false, content: layouts[layout].content(title, '') })))),
+    update: async (id, { title, slug }) => {
+      const page = await pageById(id)
+      if (!page) return fieldErrors({ title: 'This page was deleted.' })
+      return saved(await savePage(id, page.version, { ...page, title, slug }))
+    },
+    delete: (id) => deletePage(id),
+  },
+})
+
+const signupsResource = defineResource<Signup>()({
+  name: 'signups',
+  label: 'Sign-ups',
+  singular: 'Sign-up',
+  key: 'id',
+  title: 'email',
+  icon: Mail,
+  description: 'Everyone who left their email in a sign-up form.',
+  table: (col) => [col.text('email').searchable().sortable(), col.date('createdAt').label('Joined').sortable()],
+  form: z.object({ email: z.email() }),
+  can: { create: false, update: false },
+  export: true,
+  source: {
+    ...rows<Signup>(signups),
+    create: () => Promise.reject(new Error('sign-ups come from the site')),
+    update: () => Promise.reject(new Error('sign-ups come from the site')),
+    delete: async (id) => {
+      await database().delete(signups).where(eq(signups.id, id))
+    },
+  },
+})
+
+const imagesResource = defineResource<Image>()({
+  name: 'images',
+  key: 'id',
+  title: 'name',
+  icon: ImageIcon,
+  description: 'A deleted image disappears from the pages that show it.',
+  table: (col) => [
+    col.text('url').label('Image').cell((_, row) => <img src={row.url} alt="" loading="lazy" className="h-10 rounded" />),
+    col.text('name').searchable().sortable(),
+    col.date('createdAt').label('Added').sortable(),
+  ],
+  form: z.object({ name: z.string().trim().min(1).max(300), url: z.string() }),
+  fields: { url: { type: 'image', label: 'Image', storage: bucket, accept: IMAGES, maxSize: LARGEST } },
+  can: { create: hasBucket },
+  source: {
+    ...rows<Image>(images),
+    create: async (values) => (await database().insert(images).values(values).returning())[0],
+    update: async (id, values) => (await database().update(images).set(values).where(eq(images.id, id)).returning())[0],
+    delete: async (id) => {
+      const [gone] = await database().delete(images).where(eq(images.id, id)).returning()
+      if (gone && hasBucket()) await bucket.remove(gone.url)
+    },
+  },
+})
+
+export const panel = definePanel({
+  path: '/admin',
+  title: env.SITE_TITLE ?? 'Site',
+  resources: [pagesResource, signupsResource, imagesResource],
+  theme: shadcn,
+  authorize: async () => !!(await currentUser()),
+  user: currentUser,
+  signOut: () => auth().logout(),
+})

@@ -1,0 +1,53 @@
+# Site
+
+A website with an admin panel and a visual page editor. A homeport template:
+created from the dashboard with its database, live in under a minute. Its
+first page is a waitlist (or coming soon, or blank).
+
+- `/`, `/about`, `/pricing/teams`: the pages made in the admin. Rendered on
+  their first visit and kept by the edge (`revalidate`), so a visit doesn't
+  wake the app. Saving a page replaces its kept copy, on every copy of the app.
+- `/admin`: pages, sign-ups (with a CSV export) and images, behind one
+  password. Changing `ADMIN_PASSWORD` signs every browser out.
+- `./app migrate` creates the tables and, the first time, the home page;
+  homeport runs it before each release.
+
+## The editor
+
+The canvas shows what the site will show, because the same server components
+draw both. Opening a page draws its blocks on the server, along with one of
+each kind, so dropping a block asks for nothing. A change is drawn again on
+the server and replaces the block when it arrives; undo finds the old drawing
+still there. What runs in the browser is [Puck](https://puckeditor.com)'s
+dragging and side panels. No block's code is sent to a browser, in the editor
+or on the site.
+
+### Adding a block
+
+Add it to `src/blocks/index.tsx`: a label, a schema for its data, the fields
+that edit it, what it starts as, and `draw`, a server component. It can be
+async and read the database. Nothing else changes: the editor, the site and
+the save all read that list.
+
+## Settings
+
+| Variable | |
+|---|---|
+| `DATABASE_URL` | set by homeport with the app's database |
+| `RSC_SIGNING_SECRET` | set by homeport; signs the admin session |
+| `ADMIN_PASSWORD` | signs you in at `/admin`; 10 characters or more |
+| `SITE_TITLE`, `SITE_TAGLINE` | the first page's heading and the line under it |
+| `SITE_LAYOUT` | what the first page starts as: `waitlist`, `coming-soon`, `blank` |
+| `AWS_*` | a public bucket for images, set by homeport when one is attached. Without it, an image is given by its address |
+
+## Working on it
+
+```sh
+bun install
+createdb site && cp .env.example .env     # then fill in the two secrets
+bun run build && bun .output/server/commands.mjs migrate
+bun run dev
+createdb site_test && bun run check       # tests use TEST_DATABASE_URL or site_test
+```
+
+A schema change: edit `src/db/schema.ts`, then `bunx --bun drizzle-kit generate`.

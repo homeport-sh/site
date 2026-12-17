@@ -1,0 +1,18 @@
+# What the dashboard's New app shows for this template, and asks for:
+# homeport makes and attaches the Postgres database (DATABASE_URL) itself.
+template:
+  title: Site
+  description: A website with an admin panel and a visual page editor. Starts as a waitlist or coming-soon page.
+  needs: [postgres]
+  ask:
+    - name: SITE_TITLE
+      label: Site name
+      help: The first page's heading. You can change it later in the editor.
+    - name: SITE_TAGLINE
+      label: Tagline
+      help: One line under the heading.
+      optional: true
+    - name: ADMIN_PASSWORD
+      label: Admin password
+      help: Signs you in at /admin. 10 characters or more.
+      secret: true

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        template: [waitlist]
+        template: [waitlist, site]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -31,6 +31,7 @@ jobs:
     # the build reads the app's variables, as on homeport (a build there
     # gets them, the database's included)
     env:
+      RSC_SIGNING_SECRET: only-for-these-tests
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/${{ matrix.template }}_test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/${{ matrix.template }}_test
     steps:
