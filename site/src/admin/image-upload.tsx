@@ -25,12 +25,10 @@ export function ImageUpload({ value, onChange, name, label, error, disabled, upl
   const shown = problem ?? error
   return (
     <div className="grid gap-2 text-sm">
-      <label htmlFor={name} className="font-medium">
-        {label}
-      </label>
       {value && <img src={value} alt="" className="max-h-40 w-fit rounded border object-contain" />}
       <input
         id={name}
+        aria-label={label}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
         disabled={disabled || sending}
