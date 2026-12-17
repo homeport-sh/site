@@ -15,6 +15,7 @@ import { deleteImage } from '@/site/images'
 import { layouts, type Layout } from '@/site/layouts'
 import { addressOf, createPage, deletePage, pageById, savePage, type Saved } from '@/site/pages'
 import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
+import { ImageUpload } from './image-upload'
 import { rows } from './rows'
 
 const saved = (result: Saved): Page => {
@@ -99,7 +100,7 @@ const imagesResource = defineResource<Image>()({
     col.date('createdAt').label('Added').sortable(),
   ],
   form: z.object({ name: z.string().trim().min(1).max(300), url: z.string() }),
-  fields: { url: { type: 'image', label: 'Image', storage: bucket, accept: IMAGES, maxSize: LARGEST } },
+  fields: { url: { type: 'custom', component: ImageUpload, label: 'Image', storage: bucket, accept: IMAGES, maxSize: LARGEST } },
   can: { create: hasBucket },
   source: {
     ...rows<Image>(images),
