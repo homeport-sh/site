@@ -4,6 +4,7 @@ import { Drawn, specs } from '@/blocks'
 import { drawingKey } from '@/blocks/spec'
 import { Editor } from '@/editor/editor'
 import { pageById } from '@/site/pages'
+import { safeCss, siteSettings, themeCss } from '@/site/settings'
 import { hasBucket } from '@/site/storage'
 
 type Props = { params: Promise<{ id: string }> }
@@ -26,12 +27,22 @@ export default function EditPage({ params }: Props) {
 async function Loaded({ params }: Props) {
   const page = await pageById((await params).id)
   if (!page) notFound()
+  const look = await siteSettings()
 
   const kinds = specs()
   const drawn = [...page.content, ...Object.entries(kinds).map(([type, { start }]) => ({ type, props: start }))]
     .filter(({ type }) => Object.hasOwn(kinds, type))
     .map(({ type, props }) => ({ key: drawingKey(type, kinds[type], props), ui: <Drawn type={type} props={props} /> }))
 
-  const { id, version, slug, title, description, published, content } = page
-  return <Editor page={{ id, version, slug, title, description, published, content }} kinds={kinds} drawn={drawn} uploads={hasBucket()} />
+  const { id, version, slug, title, description, shareImage, published, content } = page
+  const preview = { css: [themeCss(look), safeCss(look.css)].filter(Boolean).join('\n'), scheme: look.scheme, logo: look.logo }
+  return (
+    <Editor
+      page={{ id, version, slug, title, description, shareImage, published, content }}
+      kinds={kinds}
+      drawn={drawn}
+      uploads={hasBucket()}
+      preview={preview}
+    />
+  )
 }

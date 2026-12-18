@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { FileText, Image as ImageIcon, Mail } from 'lucide-react'
+import { FileText, Image as ImageIcon, Mail, Palette } from 'lucide-react'
 import * as z from 'zod'
 import { fieldErrors } from '@rsc-kit/core/action'
 import Link from '@rsc-kit/core/Link'
@@ -20,7 +20,7 @@ import { rows } from './rows'
 
 const saved = (result: Saved): Page => {
   if ('page' in result) return result.page
-  return fieldErrors({ [result.field ?? 'title']: result.refused })
+  return fieldErrors({ [result.field === 'slug' ? 'slug' : 'title']: result.refused })
 }
 
 const editorOf = (page: Page) => `/admin/pages/${page.id}` as const
@@ -56,7 +56,7 @@ const pagesResource = defineResource<Page>()({
     ...rows<Page>(pages),
     // Straight into the editor: a page that was only named is not finished.
     create: async ({ title, slug, layout }) =>
-      redirect(editorOf(saved(await createPage({ title, slug, description: '', published: false, content: layouts[layout].content(title, '') })))),
+      redirect(editorOf(saved(await createPage({ title, slug, description: '', shareImage: '', published: false, content: layouts[layout].content(title, '') })))),
     update: async (id, { title, slug }) => {
       const page = await pageById(id)
       if (!page) return fieldErrors({ title: 'This page was deleted.' })
@@ -114,6 +114,8 @@ export const panel = definePanel({
   path: '/admin',
   title: env.SITE_TITLE ?? 'Site',
   resources: [pagesResource, signupsResource, imagesResource],
+  // the look of the whole site: src/app/admin/settings/page.tsx
+  nav: [{ label: 'Site settings', href: 'settings', icon: Palette }],
   theme: shadcn,
   authorize: async () => !!(await currentUser()),
   user: currentUser,

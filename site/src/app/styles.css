@@ -1,5 +1,11 @@
 @import 'tailwindcss';
 @import '@fontsource/instrument-serif/400.css';
+/* The fonts a site can pick in its settings. Served by the app; a browser
+   downloads only the one a page uses. */
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/source-serif-4';
+@import '@fontsource-variable/geist-mono';
 @import '@rsc-kit/press/shadcn.css';
 
 /* The whole source tree: server components never enter the browser bundle,
@@ -30,17 +36,27 @@
 }
 
 /* Dark: the admin's light/dark switch (press) decides on its pages - it sets
-   the dark class and an inline color-scheme on <html> - and the system does
-   everywhere else, the public pages having no switch. */
+   the dark class and an inline color-scheme on <html> - and on the public
+   pages the site's settings do (data-scheme on the page, src/site/look.tsx),
+   with the visitor's system deciding when they leave it to them. */
 @custom-variant dark {
-  &:where(.dark, .dark *) {
+  &:where(.dark, .dark *, :root:has([data-scheme='dark']), :root:has([data-scheme='dark']) *) {
     @slot;
   }
   @media (prefers-color-scheme: dark) {
-    &:where(:root:not([style*='color-scheme']), :root:not([style*='color-scheme']) *) {
+    &:where(
+      :root:not([style*='color-scheme']):not(:has([data-scheme='light'])),
+      :root:not([style*='color-scheme']):not(:has([data-scheme='light'])) *
+    ) {
       @slot;
     }
   }
+}
+:root:has([data-scheme='light']) {
+  color-scheme: light;
+}
+:root:has([data-scheme='dark']) {
+  color-scheme: dark;
 }
 
 :root {
@@ -97,7 +113,9 @@
 }
 
 @theme inline {
-  --font-display: 'Instrument Serif', ui-serif, Georgia, serif;
+  /* --site-font and --site-display are the settings' font (src/site/settings.ts) */
+  --font-sans: var(--site-font, ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji');
+  --font-display: var(--site-display, 'Instrument Serif', ui-serif, Georgia, serif);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -116,8 +134,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: max(0px, calc(var(--radius) - 4px));
+  --radius-md: max(0px, calc(var(--radius) - 2px));
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 }
@@ -125,6 +143,10 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* Instrument Serif has one weight; a picked font's headings are bolder. */
+  .font-display {
+    font-weight: var(--site-display-weight, 400);
   }
 }
 

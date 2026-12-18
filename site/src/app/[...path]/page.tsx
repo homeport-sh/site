@@ -3,7 +3,11 @@ import { Render } from '@puckeditor/core/rsc'
 import type { Metadata } from '@rsc-kit/core/metadata'
 import { notFound } from '@rsc-kit/core/not-found'
 import { blocks, Drawn } from '@/blocks'
+import { env } from '@/env'
+import { SiteFrame, SiteStyles } from '@/site/look'
+import { pageMetadata } from '@/site/metadata'
 import { pageAt } from '@/site/pages'
+import { siteSettings } from '@/site/settings'
 
 // Every page an editor makes, home included. Rendered on its first visit and
 // kept (by homeport's edge), so a visit doesn't wake the app; a save says
@@ -16,8 +20,9 @@ export const prerender = false
 type Props = { params: Promise<{ path: string }> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const page = await pageAt((await params).path ?? '')
-  return page ? { title: page.title, description: page.description || undefined } : {}
+  const path = (await params).path ?? ''
+  const [page, look] = await Promise.all([pageAt(path), siteSettings()])
+  return page ? pageMetadata(page, look, env.APP_URL) : {}
 }
 
 // Puck's own server Render over blocks that are server components: the page
@@ -29,11 +34,13 @@ const config: Config = {
 }
 
 export default async function SitePage({ params }: Props) {
-  const page = await pageAt((await params).path ?? '')
+  const path = (await params).path ?? ''
+  const [page, look] = await Promise.all([pageAt(path), siteSettings()])
   if (!page) notFound()
   return (
-    <main className="min-h-dvh pb-20">
+    <SiteFrame look={look}>
+      <SiteStyles look={look} />
       <Render config={config} data={{ root: {}, content: page.content }} />
-    </main>
+    </SiteFrame>
   )
 }
