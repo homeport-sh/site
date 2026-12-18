@@ -20,6 +20,7 @@ interface EditedPage {
   title: string
   description: string
   shareImage: string
+  css: string
   published: boolean
   content: Content
 }
@@ -35,9 +36,11 @@ interface Props {
   drawn: { key: string; ui: ReactNode }[]
   uploads: boolean
   preview: Preview
+  /** The app's owner: only they change a page's CSS, as with the site's. */
+  owner: boolean
 }
-// shareImage: a draft kept before pages had one has none
-type Settings = { title: string; slug: string; description: string; shareImage?: string; published: boolean }
+// shareImage, css: a draft kept before pages had them has none
+type Settings = { title: string; slug: string; description: string; shareImage?: string; css?: string; published: boolean }
 
 function fieldFor(spec: FieldSpec, uploads: boolean): Field {
   switch (spec.type) {
@@ -102,6 +105,7 @@ function configOf(kinds: Record<string, BlockSpec>, uploads: boolean, preview: P
         slug: { type: 'text', label: 'Address (home is the front page)' },
         description: { type: 'textarea', label: 'Description, for search engines' },
         shareImage: fieldFor({ type: 'image', label: 'Share image, when this page is shared (the site’s otherwise)' }, uploads),
+        css: { type: 'textarea', label: 'CSS for this page, after the site’s (the owner’s to change)' },
         published: {
           type: 'radio',
           label: 'Who can see it',
@@ -169,7 +173,10 @@ function Actions() {
  */
 const PreviewContext = createContext('')
 function Canvas({ children, document }: { children: ReactNode; document?: Document }) {
-  const css = useContext(PreviewContext)
+  const site = useContext(PreviewContext)
+  // this page's own, as it is typed: after the site's, as the page has it
+  const own = usePage((puck) => (puck.appState.data.root.props as Partial<Settings> | undefined)?.css ?? '')
+  const css = own ? `${site}\n${own}` : site
   useEffect(() => {
     if (!document || !css) return
     const style = document.createElement('style')
@@ -194,27 +201,28 @@ export function Editor(props: Props) {
 }
 
 /** The page, or the draft this browser kept for it: what Puck starts from. */
-function opening(page: EditedPage) {
-  const opened = {
-    root: { props: { title: page.title, slug: page.slug, description: page.description, shareImage: page.shareImage, published: page.published } },
-    content: page.content,
-  } as Data
-  const draft = readDraft(localStorage, page.id, { root: opened.root, content: opened.content })
+function opening(page: EditedPage, owner: boolean) {
+  const { title, slug, description, shareImage, css, published } = page
+  // who may change the CSS is who is editing now, whatever a draft says
+  const readOnly = { css: !owner }
+  const opened = { root: { props: { title, slug, description, shareImage, css, published }, readOnly }, content: page.content } as Data
+  const draft = readDraft(localStorage, page.id, { root: { props: opened.root.props }, content: opened.content })
   if (!draft) return { opened, data: opened, version: page.version, said: null }
   const since = draft.version === page.version ? '' : ' The page has been saved somewhere else since.'
+  const kept = draft.data as Data
   return {
     opened,
-    data: { ...opened, ...draft.data } as Data,
+    data: { ...opened, ...kept, root: { ...kept.root, readOnly } } as Data,
     // saved against the version it started from: a newer save is never overwritten
     version: draft.version,
     said: { text: `Restored unsaved changes from ${new Date(draft.at).toLocaleString()}.${since}`, discard: true },
   }
 }
 
-function Editing({ page, kinds, drawn, uploads, preview }: Props) {
+function Editing({ page, kinds, drawn, uploads, preview, owner }: Props) {
   const [drawings] = useState(() => new Map(drawn.map(({ key, ui }) => [key, ui])))
   const [config] = useState(() => configOf(kinds, uploads, preview))
-  const [first] = useState(() => opening(page))
+  const [first] = useState(() => opening(page, owner))
   const { opened } = first
   const [live, setLive] = useState({ version: first.version, slug: page.slug, published: page.published })
   const [kept, setKept] = useState(() => written(opened))
@@ -234,11 +242,11 @@ function Editing({ page, kinds, drawn, uploads, preview }: Props) {
   }
 
   async function save(data: Data) {
-    const { title, slug, description, shareImage, published } = data.root.props as unknown as Settings
+    const { title, slug, description, shareImage, css, published } = data.root.props as unknown as Settings
     setSaving(true)
     setSaid(null)
     try {
-      const answer = await savePage({ id: page.id, version: live.version, title, slug, description, shareImage: shareImage ?? '', published, content: data.content as Content })
+      const answer = await savePage({ id: page.id, version: live.version, title, slug, description, shareImage: shareImage ?? '', css: css ?? '', published, content: data.content as Content })
       const { saved, refused } = answer.data ?? {}
       if (saved) {
         dropDraft(localStorage, page.id)
@@ -272,7 +280,7 @@ function Editing({ page, kinds, drawn, uploads, preview }: Props) {
               setNow(text)
               setSaid(null)
               if (text === kept) dropDraft(localStorage, page.id)
-              else keepDraft(localStorage, page.id, live.version, { root: data.root, content: data.content })
+              else keepDraft(localStorage, page.id, live.version, { root: { props: data.root.props }, content: data.content })
             }}
           />
         </SavingContext>

@@ -5,6 +5,7 @@ import * as z from 'zod'
 import { check, Drawn } from '@/blocks'
 import { database } from '@/db'
 import { images } from '@/db/schema'
+import { css } from '@/site/look-options'
 import { savePage as save } from '@/site/pages'
 import { bucket, hasBucket } from '@/site/storage'
 import { ownerClient } from './client'
@@ -24,15 +25,16 @@ export const savePage = ownerClient
       title: z.string().trim().min(1, 'A page needs a title.').max(200),
       description: z.string().trim().max(300),
       shareImage: z.string().trim().max(2000),
+      css,
       slug: z.string().trim(),
       published: z.boolean(),
       content: z.array(z.object({ type: z.string().max(60), props })).max(300),
     }),
   )
-  .handler(async ({ input: { id, version, content, ...page } }) => {
+  .handler(async ({ input: { id, version, content, ...page }, ctx }) => {
     const checked = check(content)
     if ('refused' in checked) return { refused: `Something in the ${checked.refused} block is too long or not allowed.` }
-    const saved = await save(id, version, { ...page, content: checked.content })
+    const saved = await save(id, version, { ...page, content: checked.content }, ctx.user)
     if ('refused' in saved) return { refused: saved.refused, field: saved.field }
     const { version: now, slug, published } = saved.page
     return { saved: { version: now, slug, published } }

@@ -24,6 +24,14 @@ export function SiteStyles({ look }: { look: Look }) {
   )
 }
 
+/**
+ * One page's own CSS. In the page, not in <head>: it comes after the site's,
+ * so it wins, and it goes with the page instead of staying behind for the next.
+ */
+export function PageStyles({ css }: { css: string }) {
+  return css ? <style>{safeCss(css)}</style> : null
+}
+
 /** A page's frame: light or dark as the settings say, and the logo above the blocks. */
 export function SiteFrame({ look, children }: { look: Look; children: ReactNode }) {
   return (

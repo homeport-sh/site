@@ -51,6 +51,10 @@ it follows the setting, and the visitor's device when it's left to them:
 html:root { --background: light-dark(oklch(.99 .002 200), oklch(.15 .015 220)) }
 ```
 
+A page can have CSS of its own too: **CSS for this page**, in the editor beside
+its title. It is on that page alone, after the site's, and shows on the canvas
+as it is typed. Like the site's, only the owner changes it.
+
 Hook it on these classes:
 
 | Class | |
