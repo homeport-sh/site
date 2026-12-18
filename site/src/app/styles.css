@@ -29,8 +29,22 @@
   --ring: var(--primary);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Dark: the admin's light/dark switch (press) decides on its pages - it sets
+   the dark class and an inline color-scheme on <html> - and the system does
+   everywhere else, the public pages having no switch. */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([style*='color-scheme']), :root:not([style*='color-scheme']) *) {
+      @slot;
+    }
+  }
+}
+
+:root {
+  @variant dark {
     --background: oklch(0.17 0.008 60);
     --foreground: oklch(0.95 0.008 85);
     --primary: oklch(0.72 0.15 45);
@@ -43,6 +57,43 @@
     --border: oklch(0.3 0.01 60);
     --input: oklch(0.34 0.012 60);
   }
+}
+
+/* The page editor (Puck) in the admin's colours: its tokens drawn from the
+   theme variables above, so it follows light and dark with the rest of the
+   panel instead of Puck's own white and blue. */
+:root {
+  --puck-color-surface: var(--background);
+  --puck-color-surface-muted: var(--muted);
+  --puck-color-surface-subtle: color-mix(in oklch, var(--muted) 50%, var(--background));
+  --puck-color-surface-inverse: var(--foreground);
+  --puck-color-border: var(--border);
+  --puck-color-border-hover: var(--muted-foreground);
+  --puck-color-border-muted: var(--border);
+  --puck-color-border-inverse: var(--muted-foreground);
+  --puck-color-text: var(--foreground);
+  --puck-color-text-secondary: var(--muted-foreground);
+  --puck-color-text-muted: var(--muted-foreground);
+  --puck-color-text-subtle: color-mix(in oklch, var(--muted-foreground) 70%, var(--background));
+  --puck-color-text-inverse: var(--background);
+  --puck-color-interactive: var(--primary);
+  --puck-color-interactive-hover: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+  --puck-color-interactive-active: color-mix(in oklch, var(--primary) 70%, var(--foreground));
+  --puck-color-interactive-subtle: color-mix(in oklch, var(--primary) 20%, var(--background));
+  --puck-color-interactive-soft: color-mix(in oklch, var(--primary) 10%, var(--background));
+  --puck-color-interactive-soft-hover: color-mix(in oklch, var(--primary) 15%, var(--background));
+  --puck-color-interactive-neutral-hover: var(--accent);
+  --puck-color-interactive-inverse-hover: color-mix(in oklch, var(--primary) 70%, var(--background));
+  --puck-color-interactive-inverse-active: color-mix(in oklch, var(--primary) 55%, var(--background));
+  --puck-color-focus-ring: var(--ring);
+  --puck-color-selection-bg: color-mix(in oklch, var(--primary) 15%, transparent);
+  --puck-color-selection-border: var(--primary);
+  --puck-color-line-placeholder: var(--primary);
+  --puck-color-bg-disabled: var(--muted);
+  --puck-color-text-disabled: var(--muted-foreground);
+  /* the few rules that name Puck's blues directly */
+  --puck-color-azure-06: var(--primary);
+  --puck-color-azure-09: color-mix(in oklch, var(--primary) 30%, var(--background));
 }
 
 @theme inline {

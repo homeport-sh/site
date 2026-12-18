@@ -124,7 +124,7 @@ function Actions() {
   const data = usePage((puck) => puck.appState.data)
   return (
     <>
-      {said && <span role="status" className={`max-w-sm text-sm ${said.bad ? 'text-red-700' : 'text-neutral-600'}`}>{said.text}</span>}
+      {said && <span role="status" className={`max-w-sm text-sm ${said.bad ? 'text-destructive' : 'text-muted-foreground'}`}>{said.text}</span>}
       <Link
         href="/admin/pages"
         className="rounded-md px-3 py-1.5 text-sm"
