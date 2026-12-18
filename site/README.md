@@ -43,8 +43,15 @@ once: the pages' kept copies at the edge are replaced.
 
 The theme becomes CSS variables (`--primary`, `--radius`, `--site-font`) in a
 `<style>` after the app's stylesheet. **Custom CSS** goes after that, so it
-wins. Only the app's owner can change it; the rest of the team sees it. Hook
-it on these classes:
+wins. Only the app's owner can change it; the rest of the team sees it. A
+colour that should change with light or dark is `light-dark(light, dark)` -
+it follows the setting, and the visitor's device when it's left to them:
+
+```css
+html:root { --background: light-dark(oklch(.99 .002 200), oklch(.15 .015 220)) }
+```
+
+Hook it on these classes:
 
 | Class | |
 |---|---|

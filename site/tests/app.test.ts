@@ -345,6 +345,15 @@ describe('site settings', () => {
     expect(themeCss(look({ radius: 'square' }))).toContain('--radius:0')
   })
 
+  test('every light or dark choice tells the browser, so light-dark() in custom CSS follows it', async () => {
+    const css = await Bun.file(new URL('../src/app/styles.css', import.meta.url)).text()
+    const scheme = (choice: string) => css.match(new RegExp(`:root:has\\(\\[data-scheme='${choice}'\\]\\) \\{\\s*color-scheme: ([a-z ]+);`))?.[1]
+    expect(scheme('light')).toBe('light')
+    expect(scheme('dark')).toBe('dark')
+    // left to the visitor: their device decides, light-dark() included
+    expect(scheme('system')).toBe('light dark')
+  })
+
   test('custom CSS cannot leave its style tag', () => {
     const typed = 'a{color:red}</style><script>alert(1)</script><STYLE>.x::after{content:"<"}'
     const safe = safeCss(typed)
