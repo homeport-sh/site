@@ -55,6 +55,12 @@ export function ImageField({ value, onChange, uploads, label }: { value: string;
           </button>
         </div>
       )}
+      {!uploads && (
+        <p className="text-muted-foreground">
+          Images need public storage. Add it on this app&apos;s Storage tab in homeport (Starter and up), then upload here. Until then, paste an
+          image&apos;s address below.
+        </p>
+      )}
       {library && (
         <div className="grid max-h-64 grid-cols-3 gap-2 overflow-auto">
           {library.length === 0 && <p className="col-span-3 text-muted-foreground">No images yet.</p>}

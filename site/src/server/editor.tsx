@@ -39,7 +39,7 @@ export const savePage = ownerClient
 
 /** Where the browser sends an image, straight to the bucket. */
 export const signImage = ownerClient.handler(async () => {
-  if (!hasBucket()) throw new Error('no bucket is attached')
+  if (!hasBucket()) throw new Error("Images need public storage: add it on this app's Storage tab in homeport")
   return bucket.presign()
 })
 
