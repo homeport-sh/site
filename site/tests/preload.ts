@@ -13,3 +13,4 @@ process.env.RSC_SIGNING_SECRET = 'a signing secret for the tests only'
 process.env.HOMEPORT_AUTH_PUBLIC_KEY = publicKey
 process.env.SITE_TITLE = 'Acme Rockets'
 process.env.SITE_TAGLINE = 'Small rockets, launched weekly.'
+process.env.APP_URL = 'https://acme.example'

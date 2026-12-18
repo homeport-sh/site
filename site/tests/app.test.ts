@@ -418,9 +418,11 @@ describe('site settings', () => {
     expect(html).toMatch(/<link rel="icon" href="https:\/\/files\.example\/uploads\/icon\.png"/)
     // the site's name after a page's own title, never twice
     expect(html).toContain('<title>Acme Rockets · Acme</title>')
+    // APP_URL, through the root layout's metadataBase, makes the page's address whole
+    expect(meta(html, 'og:url')).toBe('https://acme.example/')
   })
 
-  test("a page's own share image wins over the site's, and a relative one is made absolute by APP_URL", () => {
+  test("a page's own share image wins over the site's, and the page names its own address", () => {
     const page = { title: 'Pricing', description: 'What it costs', shareImage: 'https://files.example/uploads/pricing.png', slug: 'pricing' }
     const site = look({ name: 'Acme', shareImage: 'https://files.example/uploads/card.png' })
     expect(pageMetadata(page, site)).toMatchObject({
@@ -431,10 +433,9 @@ describe('site settings', () => {
     expect(pageMetadata({ ...page, shareImage: '' }, site)).toMatchObject({ openGraph: { images: ['https://files.example/uploads/card.png'] } })
     // no image anywhere: a small card, not a large empty one
     expect(pageMetadata({ ...page, shareImage: '' }, DEFAULTS)).toMatchObject({ title: 'Pricing', twitter: { card: 'summary' } })
-    expect(pageMetadata(page, site, 'https://acme.example')).toMatchObject({
-      metadataBase: 'https://acme.example',
-      openGraph: { url: 'https://acme.example/pricing' },
-    })
+    // the page's own address, made whole by the root layout's metadataBase
+    expect(pageMetadata(page, site)).toMatchObject({ openGraph: { url: '/pricing' } })
+    expect(pageMetadata(page, site)).not.toHaveProperty('metadataBase')
   })
 
   test('a page saves its share image; one that is not https is refused', async () => {
