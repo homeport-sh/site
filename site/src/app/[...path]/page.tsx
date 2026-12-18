@@ -3,7 +3,7 @@ import { Render } from '@puckeditor/core/rsc'
 import type { Metadata } from '@rsc-kit/core/metadata'
 import { notFound } from '@rsc-kit/core/not-found'
 import { blocks, Drawn } from '@/blocks'
-import { SiteFrame, SiteStyles } from '@/site/look'
+import { PageStyles, SiteFrame, SiteStyles } from '@/site/look'
 import { pageMetadata } from '@/site/metadata'
 import { pageAt } from '@/site/pages'
 import { siteSettings } from '@/site/settings'
@@ -39,6 +39,7 @@ export default async function SitePage({ params }: Props) {
   return (
     <SiteFrame look={look}>
       <SiteStyles look={look} />
+      <PageStyles css={page.css} />
       <Render config={config} data={{ root: {}, content: page.content }} />
     </SiteFrame>
   )

@@ -37,6 +37,9 @@ const image = z
   .max(2000)
   .refine((url) => url === '' || /^https:\/\/[^\s"'<>]+$/i.test(url), 'A full address, starting https://')
 
+/** Custom CSS, the site's or a page's: as long as it may be. */
+export const css = z.string().max(50_000, 'Up to 50,000 characters of CSS')
+
 /** What the settings page sends, checked again here: none of it reaches a page unchecked. */
 export const lookSchema = z.object({
   name: z.string().trim().max(80),
@@ -51,7 +54,7 @@ export const lookSchema = z.object({
   font: z.enum(keys(FONTS)),
   radius: z.enum(keys(RADII)),
   scheme: z.enum(keys(SCHEMES)),
-  css: z.string().max(50_000, 'Up to 50,000 characters of CSS'),
+  css,
 })
 
 export interface Look {

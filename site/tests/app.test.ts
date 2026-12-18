@@ -13,7 +13,7 @@ import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
 import { deleteImage } from '../src/site/images'
 import { pageMetadata } from '../src/site/metadata'
-import { DEFAULTS, safeCss, saveSettings, themeCss, type Look } from '../src/site/settings'
+import { DEFAULTS, safeCss, saveSettings, siteSettings, themeCss, type Look } from '../src/site/settings'
 import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { createPage, deletePage, savePage, slugRefusal } from '../src/site/pages'
@@ -40,7 +40,9 @@ async function migrate() {
 const signedIn = (token = homeportUser()) => ({ 'homeport-user': token })
 
 const hero = (heading: string) => [{ type: 'hero', props: { id: 'hero-1', eyebrow: '', heading, lead: '', align: 'left' } }]
-const draft = (slug: string, heading: string, published = true) => ({ slug, title: heading, description: '', shareImage: '', published, content: hero(heading) })
+const draft = (slug: string, heading: string, published = true) => ({ slug, title: heading, description: '', shareImage: '', css: '', published, content: hero(heading) })
+const owner = { id: 'u-1', name: 'Ada', email: 'ada@example.com', roles: ['owner'] }
+const member = { ...owner, id: 'u-2', roles: ['member'] }
 async function made(slug: string, heading: string, published = true) {
   const result = await createPage(draft(slug, heading, published))
   if (!('page' in result)) throw new Error(result.refused)
@@ -104,7 +106,7 @@ describe('a page', () => {
     const page = await made('about/team', 'Before')
     expect(await app.markup('/about/team')).toContain('Before')
 
-    const saved = await savePage(page.id, page.version, draft('about/us', 'After'))
+    const saved = await savePage(page.id, page.version, draft('about/us', 'After'), owner)
     expect(saved).toMatchObject({ page: { version: 2 } })
     expect(await app.markup('/about/us')).toContain('After')
     expect((await app.fetch('/about/team')).status).toBe(404)
@@ -116,8 +118,8 @@ describe('a page', () => {
   test('a save over a newer version, or onto a taken address, is refused', async () => {
     const page = await made('one', 'One')
     await made('two', 'Two')
-    expect(await savePage(page.id, 0, draft('one', 'Stale'))).toMatchObject({ refused: expect.stringContaining('saved somewhere else') })
-    expect(await savePage(page.id, 1, draft('two', 'One'))).toMatchObject({ field: 'slug' })
+    expect(await savePage(page.id, 0, draft('one', 'Stale'), owner)).toMatchObject({ refused: expect.stringContaining('saved somewhere else') })
+    expect(await savePage(page.id, 1, draft('two', 'One'), owner)).toMatchObject({ field: 'slug' })
     expect(await createPage(draft('two', 'Again'))).toMatchObject({ field: 'slug' })
     expect(await app.markup('/one')).toContain('One')
   })
@@ -321,8 +323,6 @@ describe('joining', () => {
 })
 
 describe('site settings', () => {
-  const owner = { id: 'u-1', name: 'Ada', email: 'ada@example.com', roles: ['owner'] }
-  const member = { ...owner, id: 'u-2', roles: ['member'] }
   const look = (changes: Partial<Look> = {}): Look => ({ ...DEFAULTS, ...changes })
   const head = (html: string) => html.slice(0, html.indexOf('</head>'))
   const meta = (html: string, key: string) => html.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`))?.[1]
@@ -449,11 +449,35 @@ describe('site settings', () => {
 
   test('a page saves its share image; one that is not https is refused', async () => {
     const page = await made('launch', 'Launch')
-    expect(await savePage(page.id, page.version, { ...draft('launch', 'Launch'), shareImage: 'https://files.example/uploads/launch.png' })).toMatchObject({
+    expect(await savePage(page.id, page.version, { ...draft('launch', 'Launch'), shareImage: 'https://files.example/uploads/launch.png' }, owner)).toMatchObject({
       page: { shareImage: 'https://files.example/uploads/launch.png' },
     })
     expect(meta(await (await app.fetch('/launch')).text(), 'og:image')).toBe('https://files.example/uploads/launch.png')
-    expect(await savePage(page.id, 2, { ...draft('launch', 'Launch'), shareImage: 'http://files.example/x.png' })).toMatchObject({ field: 'shareImage' })
+    expect(await savePage(page.id, 2, { ...draft('launch', 'Launch'), shareImage: 'http://files.example/x.png' }, owner)).toMatchObject({ field: 'shareImage' })
+  })
+
+  test("a page's own CSS is on that page only, after the site's, and cannot leave its style tag", async () => {
+    const before = await siteSettings()
+    await saveSettings({ ...before, css: '.site-wide{color:blue}' }, owner)
+    const page = await made('styled', 'Styled')
+    expect(await savePage(page.id, page.version, { ...draft('styled', 'Styled'), css: '.site-hero{color:red}</style><script>x</script>' }, owner)).toMatchObject({
+      page: { css: '.site-hero{color:red}</style><script>x</script>' },
+    })
+    const html = await (await app.fetch('/styled')).text()
+    expect(html).toContain('.site-hero{color:red}\\3c /style>')
+    expect(html).not.toContain('<script>x</script>')
+    // last, so it wins over the site's
+    expect(html.indexOf('.site-hero{color:red}')).toBeGreaterThan(html.indexOf('.site-wide{color:blue}'))
+    expect(await (await app.fetch('/')).text()).not.toContain('.site-hero{color:red}')
+    await saveSettings(before, owner)
+  })
+
+  test("only the owner changes a page's CSS; a member still saves the rest", async () => {
+    const page = await made('owned', 'Owned')
+    expect(await savePage(page.id, page.version, { ...draft('owned', 'Owned'), css: 'body{color:red}' }, member)).toMatchObject({ field: 'css' })
+    const kept = await savePage(page.id, page.version, { ...draft('owned', 'Owned'), css: 'body{color:red}' }, owner)
+    if (!('page' in kept)) throw new Error(kept.refused)
+    expect(await savePage(page.id, kept.page.version, { ...draft('owned', 'Renamed'), css: 'body{color:red}' }, member)).toMatchObject({ page: { title: 'Renamed' } })
   })
 
   test('every block is wrapped in a class of its own, to style it by', async () => {

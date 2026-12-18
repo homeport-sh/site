@@ -56,11 +56,13 @@ const pagesResource = defineResource<Page>()({
     ...rows<Page>(pages),
     // Straight into the editor: a page that was only named is not finished.
     create: async ({ title, slug, layout }) =>
-      redirect(editorOf(saved(await createPage({ title, slug, description: '', shareImage: '', published: false, content: layouts[layout].content(title, '') })))),
+      redirect(editorOf(saved(await createPage({ title, slug, description: '', shareImage: '', css: '', published: false, content: layouts[layout].content(title, '') })))),
     update: async (id, { title, slug }) => {
-      const page = await pageById(id)
+      const [page, user] = await Promise.all([pageById(id), currentUser()])
+      if (!user) return fieldErrors({ title: 'Sign in again to save.' })
       if (!page) return fieldErrors({ title: 'This page was deleted.' })
-      return saved(await savePage(id, page.version, { ...page, title, slug }))
+      // its CSS as it is: renaming a page changes nothing else
+      return saved(await savePage(id, page.version, { ...page, title, slug }, user))
     },
     delete: (id) => deletePage(id),
   },

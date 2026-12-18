@@ -13,6 +13,8 @@ export const pages = pgTable('pages', {
   description: text('description').notNull().default(''),
   /** The picture a shared link to it shows, over the site's own; '' for the site's. */
   shareImage: text('share_image').notNull().default(''),
+  /** The owner's CSS for this page alone, after the site's. */
+  css: text('css').notNull().default(''),
   published: boolean('published').notNull().default(false),
   content: jsonb('content').$type<Content>().notNull(),
   /** One more on every save, so a save over someone else's is refused. */

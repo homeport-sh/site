@@ -1,0 +1,1 @@
+ALTER TABLE "pages" ADD COLUMN "css" text DEFAULT '' NOT NULL;

@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import { notFound } from '@rsc-kit/core/not-found'
+import { currentUser } from '@/auth'
 import { Drawn, specs } from '@/blocks'
 import { drawingKey } from '@/blocks/spec'
 import { Editor } from '@/editor/editor'
@@ -27,22 +28,23 @@ export default function EditPage({ params }: Props) {
 async function Loaded({ params }: Props) {
   const page = await pageById((await params).id)
   if (!page) notFound()
-  const look = await siteSettings()
+  const [look, user] = await Promise.all([siteSettings(), currentUser()])
 
   const kinds = specs()
   const drawn = [...page.content, ...Object.entries(kinds).map(([type, { start }]) => ({ type, props: start }))]
     .filter(({ type }) => Object.hasOwn(kinds, type))
     .map(({ type, props }) => ({ key: drawingKey(type, kinds[type], props), ui: <Drawn type={type} props={props} /> }))
 
-  const { id, version, slug, title, description, shareImage, published, content } = page
+  const { id, version, slug, title, description, shareImage, css, published, content } = page
   const preview = { css: [themeCss(look), safeCss(look.css)].filter(Boolean).join('\n'), scheme: look.scheme, logo: look.logo }
   return (
     <Editor
-      page={{ id, version, slug, title, description, shareImage, published, content }}
+      page={{ id, version, slug, title, description, shareImage, css, published, content }}
       kinds={kinds}
       drawn={drawn}
       uploads={hasBucket()}
       preview={preview}
+      owner={!!user?.roles.includes('owner')}
     />
   )
 }

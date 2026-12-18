@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { cache } from '@rsc-kit/core/cache'
 import { changed } from '@rsc-kit/core/changed'
+import type { Member } from '@/auth'
 import type { Content } from '@/blocks/spec'
 import { database } from '@/db'
 import { pages, type Page } from '@/db/schema'
@@ -49,12 +50,14 @@ export interface Draft {
   description: string
   /** The picture a shared link shows, over the site's own: a full https address, or ''. */
   shareImage: string
+  /** The owner's CSS for this page alone, shown after the site's. */
+  css: string
   published: boolean
   content: Content
 }
 
 /** A page, or what was wrong with it. */
-export type Saved = { page: Page } | { refused: string; field?: 'slug' | 'shareImage' }
+export type Saved = { page: Page } | { refused: string; field?: 'slug' | 'shareImage' | 'css' }
 
 const taken = (slug: string) => ({ refused: `Another page is already at ${addressOf(slug)}.`, field: 'slug' as const })
 const isUniqueViolation = (error: unknown): boolean =>
@@ -71,14 +74,21 @@ export async function createPage(draft: Draft): Promise<Saved> {
   return { page }
 }
 
-/** Saves over the version the editor opened; a page saved since is left as it is. */
-export async function savePage(id: string, version: number, draft: Draft): Promise<Saved> {
+/**
+ * Saves over the version the editor opened; a page saved since is left as it
+ * is. A page's CSS is the owner's to change, like the site's: anyone on the
+ * team saves the rest.
+ */
+export async function savePage(id: string, version: number, draft: Draft, by: Member): Promise<Saved> {
   const refusal = slugRefusal(draft.slug)
   if (refusal) return { refused: refusal, field: 'slug' }
   const badImage = shareImageRefusal(draft.shareImage)
   if (badImage) return badImage
   const before = await pageById(id)
   if (!before) return { refused: 'This page was deleted.' }
+  if (draft.css !== before.css && !by.roles.includes('owner')) {
+    return { refused: 'Only the app’s owner can change this page’s CSS.', field: 'css' }
+  }
   let page: Page | undefined
   try {
     ;[page] = await database()
