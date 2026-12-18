@@ -14,6 +14,10 @@ const TAKEN = new Set(['admin', 'api'])
 const tag = (slug: string) => `page:${slug}`
 export const addressOf = (slug: string) => (slug === HOME ? '/' : `/${slug}`)
 
+/** A share card must be absolute: an https address, as the bucket's are. */
+const shareImageRefusal = (url: string) =>
+  url === '' || /^https:\/\/[^\s"'<>]+$/i.test(url) ? null : { refused: 'The share image needs a full address, starting https://', field: 'shareImage' as const }
+
 /** Why an address can't be a page's, or null. */
 export function slugRefusal(slug: string): string | null {
   if (slug.length > 200 || !SLUG.test(slug)) return 'Lowercase letters, digits and dashes, with / between parts: pricing/teams.'
@@ -43,12 +47,14 @@ export interface Draft {
   slug: string
   title: string
   description: string
+  /** The picture a shared link shows, over the site's own: a full https address, or ''. */
+  shareImage: string
   published: boolean
   content: Content
 }
 
 /** A page, or what was wrong with it. */
-export type Saved = { page: Page } | { refused: string; field?: 'slug' }
+export type Saved = { page: Page } | { refused: string; field?: 'slug' | 'shareImage' }
 
 const taken = (slug: string) => ({ refused: `Another page is already at ${addressOf(slug)}.`, field: 'slug' as const })
 const isUniqueViolation = (error: unknown): boolean =>
@@ -57,6 +63,8 @@ const isUniqueViolation = (error: unknown): boolean =>
 export async function createPage(draft: Draft): Promise<Saved> {
   const refusal = slugRefusal(draft.slug)
   if (refusal) return { refused: refusal, field: 'slug' }
+  const badImage = shareImageRefusal(draft.shareImage)
+  if (badImage) return badImage
   const [page] = await database().insert(pages).values(draft).onConflictDoNothing({ target: pages.slug }).returning()
   if (!page) return taken(draft.slug)
   await changed(tag(page.slug))
@@ -67,6 +75,8 @@ export async function createPage(draft: Draft): Promise<Saved> {
 export async function savePage(id: string, version: number, draft: Draft): Promise<Saved> {
   const refusal = slugRefusal(draft.slug)
   if (refusal) return { refused: refusal, field: 'slug' }
+  const badImage = shareImageRefusal(draft.shareImage)
+  if (badImage) return badImage
   const before = await pageById(id)
   if (!before) return { refused: 'This page was deleted.' }
   let page: Page | undefined

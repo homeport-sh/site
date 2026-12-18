@@ -2,7 +2,7 @@
 
 import '@puckeditor/core/no-external.css'
 import { Button, createUsePuck, Puck, type Config, type Data, type Field } from '@puckeditor/core'
-import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Link from '@rsc-kit/core/Link'
 import type { BlockSpec, Content, FieldSpec } from '@/blocks/spec'
 import { savePage } from '@/server/editor'
@@ -19,16 +19,25 @@ interface EditedPage {
   slug: string
   title: string
   description: string
+  shareImage: string
   published: boolean
   content: Content
+}
+/** The site's settings as the canvas shows them: the same CSS the site gets, its light or dark, its logo. */
+export interface Preview {
+  css: string
+  scheme: string
+  logo: string
 }
 interface Props {
   page: EditedPage
   kinds: Record<string, BlockSpec>
   drawn: { key: string; ui: ReactNode }[]
   uploads: boolean
+  preview: Preview
 }
-type Settings = { title: string; slug: string; description: string; published: boolean }
+// shareImage: a draft kept before pages had one has none
+type Settings = { title: string; slug: string; description: string; shareImage?: string; published: boolean }
 
 function fieldFor(spec: FieldSpec, uploads: boolean): Field {
   switch (spec.type) {
@@ -71,7 +80,7 @@ function fieldFor(spec: FieldSpec, uploads: boolean): Field {
 const fieldsFor = (fields: Record<string, FieldSpec>, uploads: boolean) =>
   Object.fromEntries(Object.entries(fields).map(([name, spec]) => [name, fieldFor(spec, uploads)]))
 
-function configOf(kinds: Record<string, BlockSpec>, uploads: boolean): Config {
+function configOf(kinds: Record<string, BlockSpec>, uploads: boolean, preview: Preview): Config {
   const groups = new Map<string, string[]>()
   for (const [type, { group }] of Object.entries(kinds)) groups.set(group, [...(groups.get(group) ?? []), type])
   return {
@@ -92,6 +101,7 @@ function configOf(kinds: Record<string, BlockSpec>, uploads: boolean): Config {
         title: { type: 'text', label: 'Title' },
         slug: { type: 'text', label: 'Address (home is the front page)' },
         description: { type: 'textarea', label: 'Description, for search engines' },
+        shareImage: fieldFor({ type: 'image', label: 'Share image, when this page is shared (the site’s otherwise)' }, uploads),
         published: {
           type: 'radio',
           label: 'Who can see it',
@@ -101,7 +111,17 @@ function configOf(kinds: Record<string, BlockSpec>, uploads: boolean): Config {
           ],
         },
       },
-      render: ({ children }: { children: ReactNode }) => <main className="min-h-dvh pb-20">{children}</main>,
+      // the frame src/site/look.tsx gives a page, so the canvas is the page
+      render: ({ children }: { children: ReactNode }) => (
+        <main className="site min-h-dvh pb-20" data-scheme={preview.scheme}>
+          {preview.logo && (
+            <header className="site-header mx-auto flex w-full max-w-3xl px-5 pt-8">
+              <img src={preview.logo} alt="" className="site-logo h-9 w-auto" />
+            </header>
+          )}
+          {children}
+        </main>
+      ),
     },
   } as Config
 }
@@ -143,7 +163,24 @@ function Actions() {
     </>
   )
 }
-const overrides = { headerActions: Actions }
+/**
+ * The site's theme and custom CSS, in the canvas alone: Puck draws it in an
+ * iframe, so they style the page being edited and never the admin around it.
+ */
+const PreviewContext = createContext('')
+function Canvas({ children, document }: { children: ReactNode; document?: Document }) {
+  const css = useContext(PreviewContext)
+  useEffect(() => {
+    if (!document || !css) return
+    const style = document.createElement('style')
+    style.dataset.siteLook = ''
+    style.textContent = css
+    document.head.append(style)
+    return () => style.remove()
+  }, [document, css])
+  return <>{children}</>
+}
+const overrides = { headerActions: Actions, iframe: Canvas }
 
 const never = () => () => {}
 
@@ -159,7 +196,7 @@ export function Editor(props: Props) {
 /** The page, or the draft this browser kept for it: what Puck starts from. */
 function opening(page: EditedPage) {
   const opened = {
-    root: { props: { title: page.title, slug: page.slug, description: page.description, published: page.published } },
+    root: { props: { title: page.title, slug: page.slug, description: page.description, shareImage: page.shareImage, published: page.published } },
     content: page.content,
   } as Data
   const draft = readDraft(localStorage, page.id, { root: opened.root, content: opened.content })
@@ -174,9 +211,9 @@ function opening(page: EditedPage) {
   }
 }
 
-function Editing({ page, kinds, drawn, uploads }: Props) {
+function Editing({ page, kinds, drawn, uploads, preview }: Props) {
   const [drawings] = useState(() => new Map(drawn.map(({ key, ui }) => [key, ui])))
-  const [config] = useState(() => configOf(kinds, uploads))
+  const [config] = useState(() => configOf(kinds, uploads, preview))
   const [first] = useState(() => opening(page))
   const { opened } = first
   const [live, setLive] = useState({ version: first.version, slug: page.slug, published: page.published })
@@ -197,11 +234,11 @@ function Editing({ page, kinds, drawn, uploads }: Props) {
   }
 
   async function save(data: Data) {
-    const { title, slug, description, published } = data.root.props as unknown as Settings
+    const { title, slug, description, shareImage, published } = data.root.props as unknown as Settings
     setSaving(true)
     setSaid(null)
     try {
-      const answer = await savePage({ id: page.id, version: live.version, title, slug, description, published, content: data.content as Content })
+      const answer = await savePage({ id: page.id, version: live.version, title, slug, description, shareImage: shareImage ?? '', published, content: data.content as Content })
       const { saved, refused } = answer.data ?? {}
       if (saved) {
         dropDraft(localStorage, page.id)
@@ -220,24 +257,26 @@ function Editing({ page, kinds, drawn, uploads }: Props) {
 
   return (
     <DrawingsContext value={drawings}>
-      <SavingContext value={{ said, saving, edited, live, save: (data) => void save(data), discard }}>
-        <Puck
-          key={start.round}
-          config={config}
-          data={start.data}
-          headerTitle={page.title}
-          height="100dvh"
-          overrides={overrides}
-          onChange={(data) => {
-            const text = written(data)
-            if (text === now) return
-            setNow(text)
-            setSaid(null)
-            if (text === kept) dropDraft(localStorage, page.id)
-            else keepDraft(localStorage, page.id, live.version, { root: data.root, content: data.content })
-          }}
-        />
-      </SavingContext>
+      <PreviewContext value={preview.css}>
+        <SavingContext value={{ said, saving, edited, live, save: (data) => void save(data), discard }}>
+          <Puck
+            key={start.round}
+            config={config}
+            data={start.data}
+            headerTitle={page.title}
+            height="100dvh"
+            overrides={overrides}
+            onChange={(data) => {
+              const text = written(data)
+              if (text === now) return
+              setNow(text)
+              setSaid(null)
+              if (text === kept) dropDraft(localStorage, page.id)
+              else keepDraft(localStorage, page.id, live.version, { root: data.root, content: data.content })
+            }}
+          />
+        </SavingContext>
+      </PreviewContext>
     </DrawingsContext>
   )
 }

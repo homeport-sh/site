@@ -12,6 +12,8 @@ import { dropDraft, keepDraft, readDraft } from '../src/editor/draft'
 import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
 import { deleteImage } from '../src/site/images'
+import { pageMetadata } from '../src/site/metadata'
+import { DEFAULTS, safeCss, saveSettings, themeCss, type Look } from '../src/site/settings'
 import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { createPage, deletePage, savePage, slugRefusal } from '../src/site/pages'
@@ -38,7 +40,7 @@ async function migrate() {
 const signedIn = (token = homeportUser()) => ({ 'homeport-user': token })
 
 const hero = (heading: string) => [{ type: 'hero', props: { id: 'hero-1', eyebrow: '', heading, lead: '', align: 'left' } }]
-const draft = (slug: string, heading: string, published = true) => ({ slug, title: heading, description: '', published, content: hero(heading) })
+const draft = (slug: string, heading: string, published = true) => ({ slug, title: heading, description: '', shareImage: '', published, content: hero(heading) })
 async function made(slug: string, heading: string, published = true) {
   const result = await createPage(draft(slug, heading, published))
   if (!('page' in result)) throw new Error(result.refused)
@@ -129,7 +131,7 @@ describe('a page', () => {
 describe('the admin', () => {
   const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    return ['/admin', '/admin/pages', '/admin/signups', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export']
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/settings']
   }
 
   test('is closed without homeport saying who it is, on every page', async () => {
@@ -165,6 +167,7 @@ describe('the admin', () => {
         ['/admin/pages/new', 'Start from'],
         [`/admin/pages/${id}`, 'Small rockets'],
         ['/admin/signups/export', 'Email'],
+        ['/admin/settings', 'Custom CSS'],
       ]) {
         const res = await app.fetch(at, { headers })
         expect([at, res.status]).toEqual([at, 200])
@@ -314,5 +317,149 @@ describe('joining', () => {
     await join('  Ada@Example.com ')
     await join('ada@example.com')
     expect(await db`select email from signups`).toEqual([{ email: 'ada@example.com' }])
+  })
+})
+
+describe('site settings', () => {
+  const owner = { id: 'u-1', name: 'Ada', email: 'ada@example.com', roles: ['owner'] }
+  const member = { ...owner, id: 'u-2', roles: ['member'] }
+  const look = (changes: Partial<Look> = {}): Look => ({ ...DEFAULTS, ...changes })
+  const head = (html: string) => html.slice(0, html.indexOf('</head>'))
+  const meta = (html: string, key: string) => html.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`))?.[1]
+
+  test('none set, the site looks as it always did: no theme, no custom CSS', async () => {
+    expect(themeCss(DEFAULTS)).toBe('')
+    const html = await (await app.fetch('/')).text()
+    expect(html).not.toContain('data-precedence="site"')
+  })
+
+  test('accent, font, corners and light or dark become the variables the blocks use', () => {
+    const css = themeCss(look({ accent: '#0D9488', font: 'geist', radius: 'large', scheme: 'dark' }))
+    expect(css).toContain('--primary:#0d9488')
+    expect(css).toContain('--ring:#0d9488')
+    // readable on the accent: dark words on a light one, light on a dark one
+    expect(css).toContain('--primary-foreground:#fff')
+    expect(themeCss(look({ accent: '#fde047' }))).toContain('--primary-foreground:#111')
+    expect(css).toContain("--site-font:'Geist Variable'")
+    expect(css).toContain('--radius:1rem')
+    expect(themeCss(look({ radius: 'square' }))).toContain('--radius:0')
+  })
+
+  test('custom CSS cannot leave its style tag', () => {
+    const typed = 'a{color:red}</style><script>alert(1)</script><STYLE>.x::after{content:"<"}'
+    const safe = safeCss(typed)
+    expect(safe).not.toContain('<')
+    expect(safe).toContain('a{color:red}')
+    // a < in a string is still a <: CSS reads \3c as one
+    expect(safe).toContain('content:"\\3c "')
+  })
+
+  test('only the owner may change the custom CSS; anyone on the team the rest', async () => {
+    expect(await saveSettings(look({ css: 'body{color:red}' }), member)).toMatchObject({ refused: expect.stringContaining('owner'), field: 'css' })
+    expect(await saveSettings(look({ accent: '#0d9488' }), member)).toMatchObject({ saved: { accent: '#0d9488', css: '' } })
+    expect(await saveSettings(look({ accent: '#0d9488', css: 'body{color:red}' }), owner)).toMatchObject({ saved: { css: 'body{color:red}' } })
+    // a member saving the rest keeps the owner's CSS as it is
+    expect(await saveSettings(look({ accent: '#2563eb', css: 'body{color:red}' }), member)).toMatchObject({ saved: { accent: '#2563eb' } })
+  })
+
+  test('refuses an image that is not a full https address, and a colour that is not one', async () => {
+    expect(await saveSettings(look({ shareImage: '/card.png' }), owner)).toMatchObject({ field: 'shareImage' })
+    expect(await saveSettings(look({ logo: 'javascript:alert(1)' }), owner)).toMatchObject({ field: 'logo' })
+    expect(await saveSettings(look({ accent: 'red;}body{display:none' }), owner)).toMatchObject({ field: 'accent' })
+  })
+
+  test('a save is on every page at once: theme and custom CSS in <head>, after the stylesheet', async () => {
+    await saveSettings(
+      look({
+        name: 'Acme',
+        accent: '#0d9488',
+        font: 'inter',
+        scheme: 'dark',
+        logo: 'https://files.example/uploads/logo.png',
+        favicon: 'https://files.example/uploads/icon.png',
+        shareImage: 'https://files.example/uploads/card.png',
+        css: '.site-hero h1{letter-spacing:-.02em}</style><script>alert(1)</script>',
+      }),
+      owner,
+    )
+    const res = await app.fetch('/')
+    const html = await res.text()
+    const top = head(html)
+    expect(top).toContain('data-href="site-theme site-css"')
+    expect(top).toContain('--primary:#0d9488')
+    expect(top).toContain('.site-hero h1{letter-spacing:-.02em}')
+    expect(html).not.toContain('<script>alert(1)')
+    // the theme after the app's stylesheet, the custom CSS after the theme
+    const sheet = top.search(/<link[^>]+rel="stylesheet"/)
+    expect(sheet).toBeGreaterThan(-1)
+    expect(top.indexOf('html:root{')).toBeGreaterThan(sheet)
+    expect(top.indexOf('.site-hero h1')).toBeGreaterThan(top.indexOf('html:root{'))
+    // the page itself in dark, and the logo at the top
+    const markup = await app.markup('/')
+    expect(markup).toContain('data-scheme="dark"')
+    expect(markup).toContain('src="https://files.example/uploads/logo.png"')
+    // still one copy for everyone, dropped when the settings change
+    expect(res.headers.get('cache-control')).toContain('s-maxage=3600')
+    expect(res.headers.get('cache-tag')).toContain('settings')
+    // the inline styles are allowed: no nonce on a kept page, and unsafe-inline
+    const csp = res.headers.get('content-security-policy') ?? ''
+    expect(csp).toMatch(/style-src[^;]*'unsafe-inline'/)
+    expect(csp).not.toContain('nonce-')
+  })
+
+  test('share card, favicon and site name in the metadata', async () => {
+    const html = await (await app.fetch('/')).text()
+    expect(meta(html, 'og:title')).toBe('Acme Rockets')
+    expect(meta(html, 'og:description')).toBe('Small rockets, launched weekly.')
+    expect(meta(html, 'og:site_name')).toBe('Acme')
+    expect(meta(html, 'og:image')).toBe('https://files.example/uploads/card.png')
+    expect(meta(html, 'twitter:card')).toBe('summary_large_image')
+    expect(meta(html, 'twitter:image')).toBe('https://files.example/uploads/card.png')
+    expect(html).toMatch(/<link rel="icon" href="https:\/\/files\.example\/uploads\/icon\.png"/)
+    // the site's name after a page's own title, never twice
+    expect(html).toContain('<title>Acme Rockets · Acme</title>')
+  })
+
+  test("a page's own share image wins over the site's, and a relative one is made absolute by APP_URL", () => {
+    const page = { title: 'Pricing', description: 'What it costs', shareImage: 'https://files.example/uploads/pricing.png', slug: 'pricing' }
+    const site = look({ name: 'Acme', shareImage: 'https://files.example/uploads/card.png' })
+    expect(pageMetadata(page, site)).toMatchObject({
+      title: 'Pricing · Acme',
+      openGraph: { images: ['https://files.example/uploads/pricing.png'], siteName: 'Acme' },
+      twitter: { card: 'summary_large_image', images: ['https://files.example/uploads/pricing.png'] },
+    })
+    expect(pageMetadata({ ...page, shareImage: '' }, site)).toMatchObject({ openGraph: { images: ['https://files.example/uploads/card.png'] } })
+    // no image anywhere: a small card, not a large empty one
+    expect(pageMetadata({ ...page, shareImage: '' }, DEFAULTS)).toMatchObject({ title: 'Pricing', twitter: { card: 'summary' } })
+    expect(pageMetadata(page, site, 'https://acme.example')).toMatchObject({
+      metadataBase: 'https://acme.example',
+      openGraph: { url: 'https://acme.example/pricing' },
+    })
+  })
+
+  test('a page saves its share image; one that is not https is refused', async () => {
+    const page = await made('launch', 'Launch')
+    expect(await savePage(page.id, page.version, { ...draft('launch', 'Launch'), shareImage: 'https://files.example/uploads/launch.png' })).toMatchObject({
+      page: { shareImage: 'https://files.example/uploads/launch.png' },
+    })
+    expect(meta(await (await app.fetch('/launch')).text(), 'og:image')).toBe('https://files.example/uploads/launch.png')
+    expect(await savePage(page.id, 2, { ...draft('launch', 'Launch'), shareImage: 'http://files.example/x.png' })).toMatchObject({ field: 'shareImage' })
+  })
+
+  test('every block is wrapped in a class of its own, to style it by', async () => {
+    const markup = await app.markup('/')
+    for (const type of ['hero', 'signup']) expect(markup).toContain(`class="site-${type}"`)
+  })
+
+  test('an image the settings or a page card use is not deleted', async () => {
+    const logo = 'https://files.example/uploads/logo.png'
+    const card = 'https://files.example/uploads/launch.png'
+    const [{ id: logoId }] = await db`insert into images (url, name) values (${logo}, 'logo.png') returning id`
+    const [{ id: cardId }] = await db`insert into images (url, name) values (${card}, 'launch.png') returning id`
+    await expect(deleteImage(logoId)).rejects.toThrow('The site settings use this image')
+    await expect(deleteImage(cardId)).rejects.toThrow('“Launch” shows this image')
+    await saveSettings(DEFAULTS, owner)
+    await deleteImage(logoId)
+    expect(await db`select 1 from images where id = ${logoId}`).toHaveLength(0)
   })
 })

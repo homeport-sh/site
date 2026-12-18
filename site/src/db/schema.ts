@@ -1,4 +1,5 @@
-import { bigint, boolean, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import type { Content } from '@/blocks/spec'
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -10,6 +11,8 @@ export const pages = pgTable('pages', {
   slug: text('slug').notNull().unique(),
   title: text('title').notNull(),
   description: text('description').notNull().default(''),
+  /** The picture a shared link to it shows, over the site's own; '' for the site's. */
+  shareImage: text('share_image').notNull().default(''),
   published: boolean('published').notNull().default(false),
   content: jsonb('content').$type<Content>().notNull(),
   /** One more on every save, so a save over someone else's is refused. */
@@ -32,6 +35,28 @@ export const images = pgTable('images', {
   name: text('name').notNull(),
   createdAt: createdAt(),
 })
+
+/**
+ * How the whole site looks and introduces itself: one row, made on the first
+ * save. Until then the site has the template's own look (src/site/settings.ts).
+ */
+export const settings = pgTable(
+  'settings',
+  {
+    id: text('id').primaryKey().default('site'),
+    name: text('name').notNull().default(''),
+    logo: text('logo').notNull().default(''),
+    favicon: text('favicon').notNull().default(''),
+    shareImage: text('share_image').notNull().default(''),
+    accent: text('accent').notNull().default(''),
+    font: text('font').notNull().default('default'),
+    radius: text('radius').notNull().default('default'),
+    scheme: text('scheme').notNull().default('system'),
+    css: text('css').notNull().default(''),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('settings_one_row', sql`${t.id} = 'site'`)],
+)
 
 /** One-off facts about this site: that its first page was made. */
 export const facts = pgTable('facts', { name: text('name').primaryKey(), createdAt: createdAt() })

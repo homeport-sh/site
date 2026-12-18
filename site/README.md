@@ -7,7 +7,7 @@ first page is a waitlist (or coming soon, or blank).
 - `/`, `/about`, `/pricing/teams`: the pages made in the admin. Rendered on
   their first visit and kept by the edge (`revalidate`), so a visit doesn't
   wake the app. Saving a page replaces its kept copy, on every copy of the app.
-- `/admin`: pages, sign-ups (with a CSV export) and images, open to your
+- `/admin`: pages, site settings, sign-ups (with a CSV export) and images, open to your
   homeport team alone: `protect: [/admin]` in homeport.yaml. homeport signs
   you in and tells the app who you are (`Homeport-User`); there is no
   password of the app's own. Taking someone off the team shuts them out.
@@ -31,6 +31,45 @@ that edit it, what it starts as, and `draw`, a server component. It can be
 async and read the database. Nothing else changes: the editor, the site and
 the save all read that list.
 
+## Site settings
+
+`/admin/settings` sets how every page looks and the card a shared link shows:
+the site's name (after each page's title), logo, favicon, share image (the
+picture for a shared link, 1200 × 630), accent colour, font (Geist, Inter,
+Source Serif 4, Geist Mono; served from the app, no Google Fonts), corner
+roundness and light / dark / system. A page can have its own share image,
+set in the editor beside its title and description. A save is on the site at
+once: the pages' kept copies at the edge are replaced.
+
+The theme becomes CSS variables (`--primary`, `--radius`, `--site-font`) in a
+`<style>` after the app's stylesheet. **Custom CSS** goes after that, so it
+wins. Only the app's owner can change it; the rest of the team sees it. Hook
+it on these classes:
+
+| Class | |
+|---|---|
+| `main.site` | each page; `data-scheme` is `system`, `light` or `dark` |
+| `.site-header`, `.site-logo` | the logo bar, when there's a logo |
+| `.site-hero` | a heading block |
+| `.site-text` | a text block |
+| `.site-features` | a points block |
+| `.site-image` | an image block |
+| `.site-signup` | the sign-up form |
+| `.site-button` | a button |
+| `.site-opening` | an opening date |
+
+For example, a teal glow behind the heading and points as pills:
+
+```css
+.site-hero { position: relative }
+.site-hero::before {
+  content: ''; position: absolute; inset: -6rem -4rem auto; height: 18rem;
+  background: radial-gradient(closest-side, oklch(0.7 0.14 190 / 0.35), transparent);
+  filter: blur(40px); z-index: -1;
+}
+.site-features li { border: 1px solid var(--border); border-radius: 999px; padding: .25rem .75rem }
+```
+
 ## Settings
 
 | Variable | |
@@ -39,6 +78,7 @@ the save all read that list.
 | `RSC_SIGNING_SECRET` | set by homeport; signs uploads and draft mode |
 | `HOMEPORT_AUTH_PUBLIC_KEY` | set by homeport; checks who is at `/admin`. Unset under `bun dev`, you are let in |
 | `SITE_TITLE`, `SITE_TAGLINE` | the first page's heading and the line under it |
+| `APP_URL` | optional: the site's address, e.g. `https://acme.com`. Gives a shared link its `og:url` |
 | `SITE_LAYOUT` | what the first page starts as: `waitlist`, `coming-soon`, `blank` |
 | `AWS_PUBLIC_*` | a public bucket for images, set by homeport when you add public storage (Storage tab). Without it, an image is given by its address |
 

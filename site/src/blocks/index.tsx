@@ -201,11 +201,12 @@ function dateWords(date: string): string {
 }
 
 /** A block, drawn from whatever was saved. Data its schema refuses draws nothing. */
-export function Drawn({ type, props }: { type: string; props: Record<string, unknown> }) {
+export async function Drawn({ type, props }: { type: string; props: Record<string, unknown> }) {
   const found = Object.hasOwn(blocks, type) ? blocks[type] : undefined
   const data = found?.schema.safeParse(props)
   if (!found || !data?.success) return null
-  return found.draw(data.data as never)
+  // site-hero, site-signup, ...: what custom CSS styles a kind of block by
+  return <div className={`site-${type}`}>{await found.draw(data.data as never)}</div>
 }
 
 /** What the editor's browser code is given: the blocks as plain data. */
