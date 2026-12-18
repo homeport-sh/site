@@ -3,7 +3,6 @@ import { Render } from '@puckeditor/core/rsc'
 import type { Metadata } from '@rsc-kit/core/metadata'
 import { notFound } from '@rsc-kit/core/not-found'
 import { blocks, Drawn } from '@/blocks'
-import { env } from '@/env'
 import { SiteFrame, SiteStyles } from '@/site/look'
 import { pageMetadata } from '@/site/metadata'
 import { pageAt } from '@/site/pages'
@@ -22,7 +21,7 @@ type Props = { params: Promise<{ path: string }> }
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const path = (await params).path ?? ''
   const [page, look] = await Promise.all([pageAt(path), siteSettings()])
-  return page ? pageMetadata(page, look, env.APP_URL) : {}
+  return page ? pageMetadata(page, look) : {}
 }
 
 // Puck's own server Render over blocks that are server components: the page

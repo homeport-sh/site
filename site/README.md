@@ -78,7 +78,7 @@ For example, a teal glow behind the heading and points as pills:
 | `RSC_SIGNING_SECRET` | set by homeport; signs uploads and draft mode |
 | `HOMEPORT_AUTH_PUBLIC_KEY` | set by homeport; checks who is at `/admin`. Unset under `bun dev`, you are let in |
 | `SITE_TITLE`, `SITE_TAGLINE` | the first page's heading and the line under it |
-| `APP_URL` | optional: the site's address, e.g. `https://acme.com`. Gives a shared link its `og:url` |
+| `APP_URL` | the site's address, e.g. `https://acme.com`. homeport sets it to the app's main domain; set your own to override. Gives a shared link its `og:url` |
 | `SITE_LAYOUT` | what the first page starts as: `waitlist`, `coming-soon`, `blank` |
 | `AWS_PUBLIC_*` | a public bucket for images, set by homeport when you add public storage (Storage tab). Without it, an image is given by its address |
 

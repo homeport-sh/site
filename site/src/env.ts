@@ -19,8 +19,8 @@ export const env = createEnv({
     // What the first page starts as: read once, when the tables are made.
     SITE_TITLE: z.string().trim().min(1).max(80).default('Something new is coming'),
     SITE_TAGLINE: z.string().trim().max(200).default('Leave your email and we will tell you the day it opens.'),
-    // The site's address, https://example.com: a page's share card then names
-    // it (og:url). Optional - every image a card shows is a full address.
+    // The site's address, https://example.com: the root layout's metadataBase,
+    // so a shared link names the page (og:url). homeport sets it.
     APP_URL: z.url().optional(),
     SITE_LAYOUT: z.enum(['waitlist', 'coming-soon', 'blank']).default('waitlist'),
     // A public bucket for images: homeport sets these when one is attached
