@@ -14,7 +14,8 @@ template:
       label: Tagline
       help: One line under the heading.
       optional: true
-    - name: ADMIN_PASSWORD
-      label: Admin password
-      help: Signs you in at /admin. 10 characters or more.
-      secret: true
+
+# The admin opens to this app's homeport team alone: homeport signs them in
+# and tells the app who they are (Homeport-User, checked in src/auth.ts).
+protect:
+  - /admin

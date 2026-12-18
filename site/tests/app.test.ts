@@ -8,15 +8,16 @@ import { installVersionSource } from '@rsc-kit/core/changed'
 import { createTestApp } from '@rsc-kit/core/testing'
 import { blocks, check, specs } from '../src/blocks'
 import { drawingKey } from '../src/blocks/spec'
+import { dropDraft, keepDraft, readDraft } from '../src/editor/draft'
 import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
-import { attempt, rateKey } from '../src/lib/rate-limit'
 import { deleteImage } from '../src/site/images'
 import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { createPage, deletePage, savePage, slugRefusal } from '../src/site/pages'
 import { join } from '../src/site/signups'
 import { versions } from '../src/versions'
+import { homeportUser, strangerUser } from './homeport-user'
 
 let app: Awaited<ReturnType<typeof createTestApp>>
 const url = process.env.DATABASE_URL!
@@ -33,17 +34,8 @@ async function migrate() {
   return { out, err, code }
 }
 
-/** A signed-in owner's cookie, from the sign-in form as a browser without JavaScript sends it. */
-async function signedIn(password = process.env.ADMIN_PASSWORD!) {
-  const form = new FormData()
-  for (const [input] of (await app.markup('/login')).matchAll(/<input type="hidden"[^>]*>/g)) {
-    const of = (name: string) => new RegExp(`${name}="([^"]*)"`).exec(input)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&') ?? ''
-    form.set(of('name'), of('value'))
-  }
-  form.set('password', password)
-  const res = await app.fetch('/login', { method: 'POST', body: form, redirect: 'manual', headers: { origin: 'https://app.test' } })
-  return res.headers.getSetCookie().map((cookie) => cookie.split(';')[0]).join('; ')
-}
+/** What homeport's edge adds to a team member's request to /admin. */
+const signedIn = (token = homeportUser()) => ({ 'homeport-user': token })
 
 const hero = (heading: string) => [{ type: 'hero', props: { id: 'hero-1', eyebrow: '', heading, lead: '', align: 'left' } }]
 const draft = (slug: string, heading: string, published = true) => ({ slug, title: heading, description: '', published, content: hero(heading) })
@@ -129,41 +121,65 @@ describe('a page', () => {
   })
 
   test('cannot take an address the app uses', () => {
-    for (const slug of ['admin', 'admin/x', 'login', 'api/x', '', '/x', 'x/', 'A', 'x//y', '../x']) expect([slug, slugRefusal(slug) !== null]).toEqual([slug, true])
-    for (const slug of ['home', 'administration', 'a-1/b']) expect([slug, slugRefusal(slug)]).toEqual([slug, null])
+    for (const slug of ['admin', 'admin/x', 'api/x', '', '/x', 'x/', 'A', 'x//y', '../x']) expect([slug, slugRefusal(slug) !== null]).toEqual([slug, true])
+    for (const slug of ['home', 'administration', 'a-1/b', 'login']) expect([slug, slugRefusal(slug)]).toEqual([slug, null])
   })
 })
 
 describe('the admin', () => {
-  test('sends a stranger to sign in, on every page', async () => {
+  const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    for (const at of ['/admin', '/admin/pages', '/admin/signups', '/admin/pages/new', `/admin/pages/${id}`]) {
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export']
+  }
+
+  test('is closed without homeport saying who it is, on every page', async () => {
+    for (const at of await pages()) {
       const res = await app.fetch(at, { redirect: 'manual' })
-      expect([at, new URL(res.headers.get('location') ?? '/', 'http://x').pathname]).toEqual([at, '/login'])
+      expect([at, res.status]).toEqual([at, 401])
+      expect(await res.text()).not.toContain('Sign-ups')
     }
-    expect((await app.fetch('/admin/signups/export')).status).toBe(401)
   })
 
-  test('opens for the owner: the lists, a new page, the editor, the export', async () => {
-    expect(await signedIn('not the password')).not.toContain('session')
-    const cookie = await signedIn()
-    const [{ id }] = await db`select id from pages where slug = 'home'`
-    for (const [at, shows] of [
-      ['/admin', 'Sign-ups'],
-      ['/admin/pages', 'Acme Rockets'],
-      ['/admin/pages/new', 'Start from'],
-      [`/admin/pages/${id}`, 'Small rockets'],
-      ['/admin/signups/export', 'Email'],
+  test('is closed to a token homeport did not sign, an old one, or junk', async () => {
+    const past = Math.floor(Date.now() / 1000) - 1
+    const forged = homeportUser().split('.')
+    for (const token of [
+      strangerUser(),
+      homeportUser({ exp: past }),
+      homeportUser({}, { alg: 'none' }),
+      `${forged[0]}.${Buffer.from('{"sub":"x","exp":9999999999}').toString('base64url')}.${forged[2]}`,
+      'not.a.token',
+      '',
     ]) {
-      const res = await app.fetch(at, { headers: { cookie } })
-      expect([at, res.status]).toEqual([at, 200])
-      expect(await res.text()).toContain(shows)
+      const res = await app.fetch('/admin/pages', { headers: signedIn(token), redirect: 'manual' })
+      expect([token, res.status]).toEqual([token, 401])
     }
-    expect((await app.fetch('/admin/pages/nothing', { headers: { cookie } })).status).toBe(404)
   })
 
-  test('only signing in and the sign-up form are open to strangers', async () => {
-    expect((await app.actions()).filter((a) => a.standing === 'public' && a.file.startsWith('src/server')).map((a) => a.name)).toEqual(['signIn'])
+  test("opens for the app's team: the lists, a new page, the editor, the export", async () => {
+    const [{ id }] = await db`select id from pages where slug = 'home'`
+    for (const headers of [signedIn(), signedIn(homeportUser({ roles: ['member'], name: 'Grace' }))]) {
+      for (const [at, shows] of [
+        ['/admin', 'Sign-ups'],
+        ['/admin/pages', 'Acme Rockets'],
+        ['/admin/pages/new', 'Start from'],
+        [`/admin/pages/${id}`, 'Small rockets'],
+        ['/admin/signups/export', 'Email'],
+      ]) {
+        const res = await app.fetch(at, { headers })
+        expect([at, res.status]).toEqual([at, 200])
+        expect(await res.text()).toContain(shows)
+      }
+    }
+    expect((await app.fetch('/admin/pages/nothing', { headers: signedIn() })).status).toBe(404)
+  })
+
+  test('there is no sign-in page of its own', async () => {
+    expect((await app.fetch('/login')).status).toBe(404)
+  })
+
+  test('only the sign-up form is open to strangers', async () => {
+    expect((await app.actions()).filter((a) => a.standing === 'public' && a.file.startsWith('src/server')).map((a) => a.name)).toEqual([])
     const probe = await app.anonymous()
     expect(probe.passed).toEqual([])
     expect(probe.errored).toEqual([])
@@ -243,13 +259,53 @@ describe('links an editor types', () => {
   })
 })
 
-describe('signing in', () => {
-  test('a visitor gets ten tries a minute, an IPv6 one by network', () => {
-    const tries = Array.from({ length: 11 }, () => attempt('test', 10))
-    expect(tries.slice(0, 10)).toEqual(Array(10).fill(null))
-    expect(tries[10]).toBeGreaterThan(0)
-    expect(rateKey('2001:db8::1')).toBe(rateKey('2001:0db8:0:0:ffff::2'))
-    expect(rateKey('::ffff:10.0.0.1')).toBe('10.0.0.1')
+describe("the editor's draft", () => {
+  /** A browser's localStorage, or one that refuses everything (full, or private browsing). */
+  const storage = (refuses = false) => {
+    const kept = new Map<string, string>()
+    const no = () => {
+      throw new Error('QuotaExceededError')
+    }
+    return {
+      kept,
+      getItem: (key: string) => (refuses ? no() : (kept.get(key) ?? null)),
+      setItem: (key: string, value: string) => (refuses ? no() : void kept.set(key, value)),
+      removeItem: (key: string) => (refuses ? no() : void kept.delete(key)),
+    }
+  }
+  const opened = { root: { props: { title: 'Home' } }, content: [] }
+  const edited = { root: { props: { title: 'Home' } }, content: hero('Edited, not saved') }
+
+  test('an edit is kept for its page alone, and given back after a reload', () => {
+    const store = storage()
+    keepDraft(store, 'page-1', 3, edited)
+    expect(readDraft(store, 'page-1', opened)).toMatchObject({ version: 3, data: edited })
+    expect(readDraft(store, 'page-2', opened)).toBeNull()
+  })
+
+  test('is gone once saved, or when it is what the page already is', () => {
+    const store = storage()
+    keepDraft(store, 'page-1', 3, edited)
+    dropDraft(store, 'page-1')
+    expect(readDraft(store, 'page-1', opened)).toBeNull()
+
+    keepDraft(store, 'page-1', 3, opened)
+    expect(readDraft(store, 'page-1', opened)).toBeNull()
+    expect(store.kept.size).toBe(0)
+  })
+
+  test('one it cannot read is dropped, and a browser that keeps nothing breaks nothing', () => {
+    const store = storage()
+    keepDraft(store, 'page-1', 3, edited)
+    const [key] = store.kept.keys()
+    store.kept.set(key, '{not json')
+    expect(readDraft(store, 'page-1', opened)).toBeNull()
+    expect(store.kept.has(key)).toBe(false)
+
+    const full = storage(true)
+    expect(() => keepDraft(full, 'page-1', 3, edited)).not.toThrow()
+    expect(readDraft(full, 'page-1', opened)).toBeNull()
+    expect(() => dropDraft(full, 'page-1')).not.toThrow()
   })
 })
 

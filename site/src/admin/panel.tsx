@@ -7,7 +7,7 @@ import { redirect } from '@rsc-kit/core/redirect'
 import { defineResource } from '@rsc-kit/press'
 import { definePanel } from '@rsc-kit/press/admin'
 import { shadcn } from '@rsc-kit/press/shadcn'
-import { auth, currentUser } from '@/auth'
+import { currentUser, SIGN_OUT } from '@/auth'
 import { database } from '@/db'
 import { images, pages, signups, type Image, type Page, type Signup } from '@/db/schema'
 import { env } from '@/env'
@@ -117,5 +117,6 @@ export const panel = definePanel({
   theme: shadcn,
   authorize: async () => !!(await currentUser()),
   user: currentUser,
-  signOut: () => auth().logout(),
+  // homeport's sign-out for this address, then back to /
+  signOut: () => redirect(SIGN_OUT),
 })

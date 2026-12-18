@@ -10,11 +10,12 @@ export const env = createEnv({
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
     // The Postgres the pages and sign-ups are kept in.
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// url'),
-    // Signs uploads, draft mode and the admin session. homeport sets it.
+    // Signs uploads and draft mode. homeport sets it.
     RSC_SIGNING_SECRET: z.string().min(16),
-    // Signs the owner in at /admin. Short or missing, the site still runs and
-    // the sign-in page says what to set.
-    ADMIN_PASSWORD: z.string().optional(),
+    // What Homeport-User is checked with (auth.ts): homeport sets it on an
+    // app that protects a path. Missing, /admin opens to no one - except
+    // under `bun dev`, which has no edge in front of it.
+    HOMEPORT_AUTH_PUBLIC_KEY: z.string().optional(),
     // What the first page starts as: read once, when the tables are made.
     SITE_TITLE: z.string().trim().min(1).max(80).default('Something new is coming'),
     SITE_TAGLINE: z.string().trim().max(200).default('Leave your email and we will tell you the day it opens.'),
