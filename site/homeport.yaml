@@ -1,9 +1,11 @@
 # What the dashboard's New app shows for this template, and asks for:
-# homeport makes and attaches the Postgres database (DATABASE_URL) itself.
+# homeport makes and attaches the Postgres database (DATABASE_URL) itself,
+# and public storage for the editor's images (AWS_PUBLIC_*) when the team's
+# plan has it - on Free the site is made without it, and the editor says so.
 template:
   title: Site
   description: A website with an admin panel and a visual page editor. Starts as a waitlist or coming-soon page.
-  needs: [postgres]
+  needs: [postgres, public-storage]
   ask:
     - name: SITE_TITLE
       label: Site name
