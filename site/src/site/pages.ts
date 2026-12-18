@@ -9,7 +9,7 @@ import { pages, type Page } from '@/db/schema'
 export const HOME = 'home'
 export const SLUG = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/
 /** Addresses the app answers itself. */
-const TAKEN = new Set(['admin', 'login', 'api'])
+const TAKEN = new Set(['admin', 'api'])
 
 const tag = (slug: string) => `page:${slug}`
 export const addressOf = (slug: string) => (slug === HOME ? '/' : `/${slug}`)

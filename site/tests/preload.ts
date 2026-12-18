@@ -1,4 +1,5 @@
 import { mock } from 'bun:test'
+import { publicKey } from './homeport-user'
 
 // The build honours this import and resolves it to nothing on the server;
 // the real package throws when imported, which is what a test would hit.
@@ -9,6 +10,6 @@ mock.module('client-only', () => ({}))
 // tests), and what the new-app page would have asked for.
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/site_test'
 process.env.RSC_SIGNING_SECRET = 'a signing secret for the tests only'
-process.env.ADMIN_PASSWORD = 'a test password'
+process.env.HOMEPORT_AUTH_PUBLIC_KEY = publicKey
 process.env.SITE_TITLE = 'Acme Rockets'
 process.env.SITE_TAGLINE = 'Small rockets, launched weekly.'

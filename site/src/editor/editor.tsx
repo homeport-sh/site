@@ -2,11 +2,12 @@
 
 import '@puckeditor/core/no-external.css'
 import { Button, createUsePuck, Puck, type Config, type Data, type Field } from '@puckeditor/core'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Link from '@rsc-kit/core/Link'
 import type { BlockSpec, Content, FieldSpec } from '@/blocks/spec'
 import { savePage } from '@/server/editor'
 import { DrawingsContext, DrawnBlock } from './drawn-block'
+import { dropDraft, keepDraft, readDraft } from './draft'
 import { ImageField } from './image-field'
 
 // Puck itself - dragging, the side panels, undo - is the browser's. What is
@@ -110,28 +111,29 @@ const usePage = createUsePuck()
 const written = ({ root, content }: Pick<Data, 'root' | 'content'>) => JSON.stringify([root.props, content])
 
 interface Saving {
-  said: { text: string; bad?: boolean } | null
+  said: { text: string; bad?: boolean; discard?: boolean } | null
   saving: boolean
   edited: boolean
   live: { slug: string; published: boolean }
   save: (data: Data) => void
+  discard: () => void
 }
 const SavingContext = createContext<Saving | null>(null)
 
 /** The top right corner: leave, look at the page, save it. */
 function Actions() {
-  const { said, saving, edited, live, save } = useContext(SavingContext)!
+  const { said, saving, edited, live, save, discard } = useContext(SavingContext)!
   const data = usePage((puck) => puck.appState.data)
   return (
     <>
       {said && <span role="status" className={`max-w-sm text-sm ${said.bad ? 'text-destructive' : 'text-muted-foreground'}`}>{said.text}</span>}
-      <Link
-        href="/admin/pages"
-        className="rounded-md px-3 py-1.5 text-sm"
-        onClick={(event) => {
-          if (edited && !window.confirm('Leave without saving your changes?')) event.preventDefault()
-        }}
-      >
+      {said?.discard && (
+        <button type="button" onClick={discard} className="rounded-md px-3 py-1.5 text-sm underline underline-offset-4">
+          Discard them
+        </button>
+      )}
+      {/* Unsaved changes stay in this browser (draft.ts): leaving loses nothing. */}
+      <Link href="/admin/pages" className="rounded-md px-3 py-1.5 text-sm">
         Close
       </Link>
       {live.published && (
@@ -143,26 +145,56 @@ function Actions() {
 }
 const overrides = { headerActions: Actions }
 
-export function Editor({ page, kinds, drawn, uploads }: Props) {
-  const [drawings] = useState(() => new Map(drawn.map(({ key, ui }) => [key, ui])))
-  const [config] = useState(() => configOf(kinds, uploads))
-  const [opened] = useState<Data>(() => ({
+const never = () => () => {}
+
+/**
+ * The editor is drawn in the browser alone: it starts from what this browser
+ * kept of the page (draft.ts), which the server can't know.
+ */
+export function Editor(props: Props) {
+  const inBrowser = useSyncExternalStore(never, () => true, () => false)
+  return inBrowser ? <Editing {...props} /> : <p className="grid h-full place-items-center text-muted-foreground">Opening the editor…</p>
+}
+
+/** The page, or the draft this browser kept for it: what Puck starts from. */
+function opening(page: EditedPage) {
+  const opened = {
     root: { props: { title: page.title, slug: page.slug, description: page.description, published: page.published } },
     content: page.content,
-  }))
-  const [live, setLive] = useState({ version: page.version, slug: page.slug, published: page.published })
+  } as Data
+  const draft = readDraft(localStorage, page.id, { root: opened.root, content: opened.content })
+  if (!draft) return { opened, data: opened, version: page.version, said: null }
+  const since = draft.version === page.version ? '' : ' The page has been saved somewhere else since.'
+  return {
+    opened,
+    data: { ...opened, ...draft.data } as Data,
+    // saved against the version it started from: a newer save is never overwritten
+    version: draft.version,
+    said: { text: `Restored unsaved changes from ${new Date(draft.at).toLocaleString()}.${since}`, discard: true },
+  }
+}
+
+function Editing({ page, kinds, drawn, uploads }: Props) {
+  const [drawings] = useState(() => new Map(drawn.map(({ key, ui }) => [key, ui])))
+  const [config] = useState(() => configOf(kinds, uploads))
+  const [first] = useState(() => opening(page))
+  const { opened } = first
+  const [live, setLive] = useState({ version: first.version, slug: page.slug, published: page.published })
   const [kept, setKept] = useState(() => written(opened))
-  const [now, setNow] = useState(kept)
+  const [now, setNow] = useState(() => written(first.data))
   const [saving, setSaving] = useState(false)
-  const [said, setSaid] = useState<Saving['said']>(null)
+  const [said, setSaid] = useState<Saving['said']>(first.said)
+  // Puck reads `data` once: a new round draws it again from `data`.
+  const [start, setStart] = useState({ data: first.data, round: 0 })
   const edited = now !== kept
 
-  useEffect(() => {
-    if (!edited) return
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', ask)
-    return () => window.removeEventListener('beforeunload', ask)
-  }, [edited])
+  function discard() {
+    dropDraft(localStorage, page.id)
+    setLive((was) => ({ ...was, version: page.version }))
+    setStart(({ round }) => ({ data: opened, round: round + 1 }))
+    setNow(written(opened))
+    setSaid(null)
+  }
 
   async function save(data: Data) {
     const { title, slug, description, published } = data.root.props as unknown as Settings
@@ -172,6 +204,7 @@ export function Editor({ page, kinds, drawn, uploads }: Props) {
       const answer = await savePage({ id: page.id, version: live.version, title, slug, description, published, content: data.content as Content })
       const { saved, refused } = answer.data ?? {}
       if (saved) {
+        dropDraft(localStorage, page.id)
         setLive(saved)
         setKept(written(data))
         setSaid({ text: saved.published ? 'Saved and live' : 'Saved' })
@@ -187,16 +220,21 @@ export function Editor({ page, kinds, drawn, uploads }: Props) {
 
   return (
     <DrawingsContext value={drawings}>
-      <SavingContext value={{ said, saving, edited, live, save: (data) => void save(data) }}>
+      <SavingContext value={{ said, saving, edited, live, save: (data) => void save(data), discard }}>
         <Puck
+          key={start.round}
           config={config}
-          data={opened}
+          data={start.data}
           headerTitle={page.title}
           height="100dvh"
           overrides={overrides}
           onChange={(data) => {
-            setNow(written(data))
+            const text = written(data)
+            if (text === now) return
+            setNow(text)
             setSaid(null)
+            if (text === kept) dropDraft(localStorage, page.id)
+            else keepDraft(localStorage, page.id, live.version, { root: data.root, content: data.content })
           }}
         />
       </SavingContext>

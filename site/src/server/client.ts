@@ -10,10 +10,7 @@ import { currentUser } from '@/auth'
 
 const client = createActionClient()
 
-/** Anyone may call it: signing in and out. */
-export const publicClient = client.public()
-
-/** Only the signed-in owner. */
+/** Only the app's team, as homeport's edge says (auth.ts). */
 export const ownerClient = client.use(async ({ next }) => {
   const user = await currentUser()
   if (!user) throw new ServerAuthenticationError()

@@ -7,8 +7,10 @@ first page is a waitlist (or coming soon, or blank).
 - `/`, `/about`, `/pricing/teams`: the pages made in the admin. Rendered on
   their first visit and kept by the edge (`revalidate`), so a visit doesn't
   wake the app. Saving a page replaces its kept copy, on every copy of the app.
-- `/admin`: pages, sign-ups (with a CSV export) and images, behind one
-  password. Changing `ADMIN_PASSWORD` signs every browser out.
+- `/admin`: pages, sign-ups (with a CSV export) and images, open to your
+  homeport team alone: `protect: [/admin]` in homeport.yaml. homeport signs
+  you in and tells the app who you are (`Homeport-User`); there is no
+  password of the app's own. Taking someone off the team shuts them out.
 - `./app migrate` creates the tables and, the first time, the home page;
   homeport runs it before each release.
 
@@ -34,8 +36,8 @@ the save all read that list.
 | Variable | |
 |---|---|
 | `DATABASE_URL` | set by homeport with the app's database |
-| `RSC_SIGNING_SECRET` | set by homeport; signs the admin session |
-| `ADMIN_PASSWORD` | signs you in at `/admin`; 10 characters or more |
+| `RSC_SIGNING_SECRET` | set by homeport; signs uploads and draft mode |
+| `HOMEPORT_AUTH_PUBLIC_KEY` | set by homeport; checks who is at `/admin`. Unset under `bun dev`, you are let in |
 | `SITE_TITLE`, `SITE_TAGLINE` | the first page's heading and the line under it |
 | `SITE_LAYOUT` | what the first page starts as: `waitlist`, `coming-soon`, `blank` |
 | `AWS_PUBLIC_*` | a public bucket for images, set by homeport when you add public storage (Storage tab). Without it, an image is given by its address |
@@ -44,7 +46,7 @@ the save all read that list.
 
 ```sh
 bun install
-createdb site && cp .env.example .env     # then fill in the two secrets
+createdb site && cp .env.example .env     # then fill in RSC_SIGNING_SECRET
 bun run build && bun .output/server/commands.mjs migrate
 bun run dev
 createdb site_test && bun run check       # tests use TEST_DATABASE_URL or site_test
