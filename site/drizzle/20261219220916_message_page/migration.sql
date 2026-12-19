@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "page" text DEFAULT '' NOT NULL;

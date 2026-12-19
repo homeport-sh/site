@@ -116,6 +116,7 @@ const messagesResource = defineResource<Message>()({
     col.text('name').searchable().sortable(),
     col.text('email').searchable().sortable().cell((_, row) => <a href={`mailto:${row.email}`} className="underline-offset-4 hover:underline">{row.email}</a>),
     col.text('message').searchable(),
+    col.text('page').label('From page').sortable(),
     col.date('createdAt').label('Sent').sortable(),
   ],
   form: z.object({ name: z.string(), email: z.email(), message: z.string() }),
