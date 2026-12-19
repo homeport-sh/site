@@ -37,7 +37,14 @@ const labels = <T extends Record<string, { label: string }>>(o: T) => Object.fro
 /** The site's settings: anyone on the team saves them, the custom CSS only the owner. */
 export function SettingsForm({ look, owner, uploads }: { look: Look; owner: boolean; uploads: boolean }) {
   return (
-    <Form action={saveSettings} defaultValues={{ logo: look.logo, favicon: look.favicon, shareImage: look.shareImage, accent: look.accent }} className="grid gap-8">
+    // Kept after a save, not reset: a reset puts back what the page loaded
+    // with, so a save looked undone though the site had it.
+    <Form
+      action={saveSettings}
+      resetOnSuccess={false}
+      defaultValues={{ logo: look.logo, favicon: look.favicon, shareImage: look.shareImage, accent: look.accent }}
+      className="grid gap-8"
+    >
       {({ pending, error, field, formError, recentlySucceeded }) => {
         const image = (name: 'logo' | 'favicon' | 'shareImage', label: string, help: string) => {
           const bound = field(name)
