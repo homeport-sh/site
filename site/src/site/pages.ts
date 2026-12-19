@@ -150,6 +150,18 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
   return { page }
 }
 
+/**
+ * A copy of a page to start another from: its blocks, look and CSS, at its
+ * own address, unpublished and without dates. Keeping a few unpublished
+ * pages to copy is how a site has layouts of its own.
+ */
+export async function copyPage(id: string, to: { title: string; slug: string }): Promise<Saved> {
+  const from = await pageById(id)
+  if (!from) return { refused: 'This page was deleted.' }
+  const { description, shareImage, css, noindex, content } = from
+  return createPage({ ...to, description, shareImage, css, noindex, content, published: false, publishAt: null, unpublishAt: null })
+}
+
 export async function deletePage(id: string): Promise<void> {
   const [gone] = await database().delete(pages).where(eq(pages.id, id)).returning()
   if (gone) await changed(tag(gone.slug))

@@ -13,7 +13,7 @@ import { images, pages, signups, type Image, type Page, type Signup } from '@/db
 import { env } from '@/env'
 import { deleteImage } from '@/site/images'
 import { layouts, type Layout } from '@/site/layouts'
-import { addressOf, createPage, deletePage, pageById, savePage, statusOf, type Saved } from '@/site/pages'
+import { addressOf, copyPage, createPage, deletePage, pageById, savePage, statusOf, type Saved } from '@/site/pages'
 import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
 import { ImageUpload } from './image-upload'
 import { rows } from './rows'
@@ -52,6 +52,22 @@ const pagesResource = defineResource<Page>()({
     slug: { label: 'Address', description: 'Without the leading slash: about, or pricing/teams. home is the front page.' },
     layout: { label: 'Start from', options: layoutNames.map((value) => ({ value, label: layouts[value].label })) },
   },
+  // A copy to start another page from: keep a few unpublished ones as layouts.
+  rowActions: [
+    {
+      name: 'duplicate',
+      label: 'Duplicate',
+      input: z.object({ title: z.string().trim().min(1).max(200), slug: z.string().trim().min(1).max(200) }),
+      fields: { slug: { label: 'Address', description: 'Without the leading slash. The copy starts unpublished.' } },
+      describe: (row: Page) => `A copy of ${row.title}, with its blocks and look.`,
+      values: (row: Page) => ({ title: `${row.title} (copy)`, slug: `${row.slug}-copy` }),
+      run: async (row: Page, _context, input: { title: string; slug: string }) => {
+        const copy = await copyPage(row.id, input)
+        if ('refused' in copy) return fieldErrors({ [copy.field === 'slug' ? 'slug' : 'title']: copy.refused })
+        return `Copied to ${addressOf(copy.page.slug)}, unpublished.`
+      },
+    },
+  ],
   source: {
     ...rows<Page>(pages),
     // Straight into the editor: a page that was only named is not finished.

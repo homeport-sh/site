@@ -18,7 +18,7 @@ import { pageMetadata } from '../src/site/metadata'
 import { DEFAULTS, safeCss, saveSettings, siteSettings, themeCss, type Look } from '../src/site/settings'
 import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
-import { createPage, deletePage, savePage, slugRefusal, statusOf } from '../src/site/pages'
+import { copyPage, createPage, deletePage, savePage, slugRefusal, statusOf } from '../src/site/pages'
 import { runSchedule } from '../src/site/schedule'
 import { join } from '../src/site/signups'
 import { versions } from '../src/versions'
@@ -609,5 +609,24 @@ describe('publishing on a date', () => {
   test('homeport drains the schedule on demand', async () => {
     const yaml = await Bun.file('homeport.yaml').text()
     expect(yaml).toMatch(/^queue:\n {2}drain: queue:drain$/m)
+  })
+})
+
+describe('duplicating a page', () => {
+  test('copies its blocks and looks as an unpublished draft at a new address, without its dates', async () => {
+    const result = await createPage({ ...draft('layouts/launch', 'Launch'), css: '.x{color:red}', noindex: true, publishAt: new Date(Date.now() + 60_000) })
+    if (!('page' in result)) throw new Error(result.refused)
+    const copy = await copyPage(result.page.id, { title: 'Launch two', slug: 'launch-two' })
+    if (!('page' in copy)) throw new Error(copy.refused)
+    expect(copy.page).toMatchObject({ title: 'Launch two', slug: 'launch-two', published: false, publishAt: null, unpublishAt: null, css: '.x{color:red}', noindex: true })
+    expect(copy.page.content).toEqual(result.page.content)
+    expect(copy.page.id).not.toBe(result.page.id)
+  })
+
+  test('refuses a taken or bad address, and a page that is gone', async () => {
+    const [page] = await db`select id from pages where slug = 'layouts/launch'`
+    expect(await copyPage(page.id, { title: 'Again', slug: 'launch-two' })).toMatchObject({ field: 'slug' })
+    expect(await copyPage(page.id, { title: 'Again', slug: 'admin' })).toMatchObject({ field: 'slug' })
+    expect(await copyPage('00000000-0000-0000-0000-000000000000', { title: 'Again', slug: 'fresh' })).toMatchObject({ refused: expect.stringContaining('deleted') })
   })
 })
