@@ -47,19 +47,34 @@ function Button({ label, link }: { label: string; link: string }) {
   )
 }
 
+// The heading with its first run of the words to stand out in a span the
+// site's CSS can style (.highlight); in the accent colour until it does.
+function marked(heading: string, words: string): ReactNode {
+  const at = words ? heading.indexOf(words) : -1
+  if (at < 0) return heading
+  return (
+    <>
+      {heading.slice(0, at)}
+      <span className="highlight text-primary">{words}</span>
+      {heading.slice(at + words.length)}
+    </>
+  )
+}
+
 export const blocks: Record<string, AnyBlock> = {
   hero: block({
     label: 'Heading',
     group: 'Text',
-    schema: z.object({ eyebrow: line(60), heading: line(120), lead: line(400), align }),
+    schema: z.object({ eyebrow: line(60), heading: line(120), highlight: line(120), lead: line(400), align }),
     fields: {
       eyebrow: { type: 'text', label: 'Small line above' },
       heading: { type: 'text', label: 'Heading' },
+      highlight: { type: 'text', label: 'Words in the heading to stand out' },
       lead: { type: 'textarea', label: 'Line below' },
       align: alignField,
     },
-    start: { eyebrow: '', heading: 'A clear, short heading', lead: 'One line that says who this is for.', align: 'left' },
-    draw: ({ eyebrow, heading, lead, align }) => (
+    start: { eyebrow: '', heading: 'A clear, short heading', highlight: '', lead: 'One line that says who this is for.', align: 'left' },
+    draw: ({ eyebrow, heading, highlight, lead, align }) => (
       <header className={`${wide} pt-20 pb-6 ${align === 'center' ? 'text-center' : ''}`}>
         {eyebrow && (
           <p className="mb-6 inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
@@ -67,7 +82,7 @@ export const blocks: Record<string, AnyBlock> = {
             {eyebrow}
           </p>
         )}
-        <h1 className="font-display text-5xl leading-[1.05] text-balance sm:text-6xl">{heading}</h1>
+        <h1 className="font-display text-5xl leading-[1.05] text-balance sm:text-6xl">{marked(heading, highlight)}</h1>
         {lead && <p className="mt-5 text-lg text-pretty whitespace-pre-line text-muted-foreground">{lead}</p>}
       </header>
     ),

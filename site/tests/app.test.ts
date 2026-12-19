@@ -4,6 +4,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { join as path } from 'node:path'
 import { SQL } from 'bun'
+import type { ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { installVersionSource } from '@rsc-kit/core/changed'
 import { createTestApp } from '@rsc-kit/core/testing'
 import { blocks, check, specs } from '../src/blocks'
@@ -209,6 +211,19 @@ describe('blocks', () => {
     })
     expect(check([{ type: 'constructor', props: { id: 'a' } }])).toEqual({ refused: 'constructor' })
     expect(check([{ type: 'text', props: { id: 'a', heading: 'x'.repeat(121) } }])).toEqual({ refused: 'Text' })
+  })
+
+  test("a heading's words to stand out are marked once, where they are; words it doesn't have mark nothing", async () => {
+    const draw = (heading: string, highlight: string) =>
+      renderToStaticMarkup(blocks.hero.draw({ eyebrow: '', heading, lead: '', align: 'left', highlight } as never) as ReactElement)
+    expect(draw('Modern payments for the Caribbean', 'the Caribbean')).toContain(
+      '<h1 class="font-display text-5xl leading-[1.05] text-balance sm:text-6xl">Modern payments for <span class="highlight text-primary">the Caribbean</span></h1>',
+    )
+    expect(draw('Bold, bold words', 'bold')).toContain('Bold, <span class="highlight text-primary">bold</span> words')
+    expect(draw('A <b> heading', 'Caribbean')).toContain('>A &lt;b&gt; heading</h1>')
+    expect(draw('A heading', '')).not.toContain('highlight')
+    // a page saved before the field still reads
+    expect(blocks.hero.schema.parse({ eyebrow: '', heading: 'Old', lead: '', align: 'left' })).toMatchObject({ highlight: '' })
   })
 
   test('a drawing is named by the data, whatever order it is in', () => {
