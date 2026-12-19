@@ -7,7 +7,7 @@
     "build": "SKIP_ENV_VALIDATION=1 bun --bun vite build",
     "start": "bun .output/server/index.mjs",
     "compile": "bun run build && bun run compile:binary",
-    "compile:binary": "bun build --compile --splitting .output/server/compile.mjs --outfile dist/app",
+    "compile:binary": "bun build --compile --aot --aot-allow-code-from-disk --splitting .output/server/compile.mjs --outfile dist/app",
     "typecheck": "rsc-kit-typegen && tsc --noEmit",
     "lint": "oxlint src --type-aware --fix",
     "lint:check": "oxlint src --type-aware --deny-warnings",
