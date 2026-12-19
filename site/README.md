@@ -62,6 +62,7 @@ Hook it on these classes:
 | `main.site` | each page; `data-scheme` is `system`, `light` or `dark` |
 | `.site-header`, `.site-logo` | the logo bar, when there's a logo |
 | `.site-hero` | a heading block |
+| `.site-hero .highlight` | the words a heading block sets to stand out (in the accent colour until styled) |
 | `.site-text` | a text block |
 | `.site-features` | a points block |
 | `.site-image` | an image block |

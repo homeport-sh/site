@@ -4,13 +4,13 @@ import type { Content } from '@/blocks/spec'
 export const layouts = {
   blank: {
     label: 'Blank',
-    content: (title: string): Content => place([['hero', { eyebrow: '', heading: title, lead: '', align: 'left' }]]),
+    content: (title: string): Content => place([['hero', { eyebrow: '', heading: title, highlight: '', lead: '', align: 'left' }]]),
   },
   waitlist: {
     label: 'Waitlist',
     content: (title: string, tagline: string): Content =>
       place([
-        ['hero', { eyebrow: 'Waitlist open', heading: title, lead: tagline, align: 'left' }],
+        ['hero', { eyebrow: 'Waitlist open', heading: title, highlight: '', lead: tagline, align: 'left' }],
         ['signup', { heading: '', note: 'One email when it opens. Nothing else.' }],
       ]),
   },
@@ -18,7 +18,7 @@ export const layouts = {
     label: 'Coming soon',
     content: (title: string, tagline: string): Content =>
       place([
-        ['hero', { eyebrow: 'Coming soon', heading: title, lead: tagline, align: 'center' }],
+        ['hero', { eyebrow: 'Coming soon', heading: title, highlight: '', lead: tagline, align: 'center' }],
         ['button', { label: 'Get in touch', link: 'mailto:hello@example.com', align: 'center' }],
       ]),
   },
