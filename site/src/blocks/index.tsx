@@ -168,14 +168,18 @@ export const blocks: Record<string, AnyBlock> = {
   signup: block({
     label: 'Sign-up form',
     group: 'Actions',
-    schema: z.object({ heading: line(120), note: line(300) }),
-    fields: { heading: { type: 'text', label: 'Heading' }, note: { type: 'text', label: 'Line below the form' } },
-    start: { heading: 'Be the first to know', note: 'One email when it opens. Nothing else.' },
-    draw: ({ heading, note }) => (
+    schema: z.object({ heading: line(120), note: line(300), done: line(300) }),
+    fields: {
+      heading: { type: 'text', label: 'Heading' },
+      note: { type: 'text', label: 'Line below the form' },
+      done: { type: 'text', label: 'Thank-you message (blank: the usual one)' },
+    },
+    start: { heading: 'Be the first to know', note: 'One email when it opens. Nothing else.', done: '' },
+    draw: ({ heading, note, done }) => (
       <section id="signup" className={`${wide} py-8`}>
         <div className="max-w-md">
           {heading && <h2 className="mb-4 font-medium">{heading}</h2>}
-          <signup.Form />
+          <signup.Form {...(done ? { done } : {})} />
           {note && <p className="mt-3 text-sm text-muted-foreground">{note}</p>}
         </div>
       </section>

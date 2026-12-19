@@ -43,6 +43,18 @@ const signedIn = (token = homeportUser()) => ({ 'homeport-user': token })
 
 const hero = (heading: string) => [{ type: 'hero', props: { id: 'hero-1', eyebrow: '', heading, lead: '', align: 'left' } }]
 const draft = (slug: string, heading: string, published = true) => ({ slug, title: heading, description: '', shareImage: '', css: '', published, content: hero(heading) })
+/** Sends a page's sign-up form as a browser without JavaScript does, and gives back the page it answers with. */
+async function signUp(page: string, email: string) {
+  const html = await app.markup(page)
+  const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'))
+  const body = new FormData()
+  for (const [, name, value = ''] of form.matchAll(/<input type="hidden" name="([^"]+)"(?: value="([^"]*)")?/g)) {
+    body.append(name, value.replaceAll('&quot;', '"').replaceAll('&amp;', '&'))
+  }
+  body.append('email', email)
+  return await (await app.fetch(page, { method: 'POST', body })).text()
+}
+
 const owner = { id: 'u-1', name: 'Ada', email: 'ada@example.com', roles: ['owner'] }
 const member = { ...owner, id: 'u-2', roles: ['member'] }
 async function made(slug: string, heading: string, published = true) {
@@ -493,6 +505,22 @@ describe('site settings', () => {
     const kept = await savePage(page.id, page.version, { ...draft('owned', 'Owned'), css: 'body{color:red}' }, owner)
     if (!('page' in kept)) throw new Error(kept.refused)
     expect(await savePage(page.id, kept.page.version, { ...draft('owned', 'Renamed'), css: 'body{color:red}' }, member)).toMatchObject({ page: { title: 'Renamed' } })
+  })
+
+  test("a sign-up block thanks in its own words; one saved before the field keeps the usual words", async () => {
+    // saved before the field was there: no done, and it still checks
+    expect(check([{ type: 'signup', props: { id: 's', heading: 'Join', note: '' } }])).toEqual({
+      content: [{ type: 'signup', props: { id: 's', heading: 'Join', note: '', done: '' } }],
+    })
+    const own = 'Thanks - see you at launch, from Ventorva.'
+    const result = await createPage({
+      ...draft('thanks', 'Thanks'),
+      content: [{ type: 'signup', props: { id: 's', heading: 'Join', note: '', done: own } }],
+    })
+    if (!('page' in result)) throw new Error(result.refused)
+    expect(await signUp('/thanks', 'grace@example.com')).toContain(own)
+    expect(await signUp('/', 'linus@example.com')).toContain('on the list. We')
+    await deletePage(result.page.id)
   })
 
   test('every block is wrapped in a class of its own, to style it by', async () => {
