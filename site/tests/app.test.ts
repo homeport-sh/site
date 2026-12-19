@@ -44,17 +44,18 @@ const signedIn = (token = homeportUser()) => ({ 'homeport-user': token })
 
 const hero = (heading: string) => [{ type: 'hero', props: { id: 'hero-1', eyebrow: '', heading, lead: '', align: 'left' } }]
 const draft = (slug: string, heading: string, published = true) => ({ slug, title: heading, description: '', shareImage: '', css: '', published, content: hero(heading) })
-/** Sends a page's sign-up form as a browser without JavaScript does, and gives back the page it answers with. */
-async function signUp(page: string, email: string) {
+/** Sends a page's first form as a browser without JavaScript does, and gives back the page it answers with. */
+async function send(page: string, typed: Record<string, string>) {
   const html = await app.markup(page)
   const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'))
   const body = new FormData()
   for (const [, name, value = ''] of form.matchAll(/<input type="hidden" name="([^"]+)"(?: value="([^"]*)")?/g)) {
     body.append(name, value.replaceAll('&quot;', '"').replaceAll('&amp;', '&'))
   }
-  body.append('email', email)
+  for (const [name, value] of Object.entries(typed)) body.append(name, value)
   return await (await app.fetch(page, { method: 'POST', body })).text()
 }
+const signUp = (page: string, email: string) => send(page, { email })
 
 /** A moment this far from now. */
 const at = (ms: number) => new Date(Date.now() + ms)
@@ -151,7 +152,7 @@ describe('a page', () => {
 describe('the admin', () => {
   const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    return ['/admin', '/admin/pages', '/admin/signups', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/settings']
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/settings']
   }
 
   test('is closed without homeport saying who it is, on every page', async () => {
@@ -187,6 +188,8 @@ describe('the admin', () => {
         ['/admin/pages/new', 'Start from'],
         [`/admin/pages/${id}`, 'Small rockets'],
         ['/admin/signups/export', 'Email'],
+        ['/admin/messages', 'Messages'],
+        ['/admin/messages/export', 'Message'],
         ['/admin/settings', 'Custom CSS'],
       ]) {
         const res = await app.fetch(at, { headers })
@@ -686,5 +689,34 @@ describe('the blog', () => {
     expect(xml).toContain('<loc>https://acme.example/blog</loc>')
     expect(xml).toContain('<loc>https://acme.example/not-a-post</loc>')
     for (const hidden of ['post-20', 'post-21', 'post-22', 'post-23']) expect(xml).not.toContain(`/blog/${hidden}<`)
+  })
+})
+
+describe('the contact form', () => {
+  const contact = (done = '') => [{ type: 'contact', props: { id: 'c', heading: 'Write to us', note: '', done } }]
+
+  test('keeps what a visitor sends, for the admin to read', async () => {
+    const result = await createPage({ ...draft('contact', 'Contact'), content: contact() })
+    if (!('page' in result)) throw new Error(result.refused)
+    const answer = await send('/contact', { name: 'Grace', email: 'Grace@Example.com', message: 'Do you ship to the moon?' })
+    expect(answer).toContain('we will reply')
+    const [kept] = await db`select name, email, message from messages where message = 'Do you ship to the moon?'`
+    expect(kept).toEqual({ name: 'Grace', email: 'grace@example.com', message: 'Do you ship to the moon?' })
+    const list = await (await app.fetch('/admin/messages', { headers: signedIn() })).text()
+    expect(list).toContain('Do you ship to the moon?')
+  })
+
+  test('says its own thanks when the block has one', async () => {
+    const result = await createPage({ ...draft('contact-own', 'Contact'), content: contact('Got it, Ada answers on Mondays.') })
+    if (!('page' in result)) throw new Error(result.refused)
+    expect(await send('/contact-own', { name: 'Linus', email: 'linus@example.com', message: 'Hello' })).toContain('Ada answers on Mondays')
+  })
+
+  test('refuses an empty message or a bad email, and keeps nothing', async () => {
+    const [{ count: before }] = await db`select count(*)::int as count from messages`
+    await send('/contact', { name: 'X', email: 'not an email', message: 'Hi' })
+    await send('/contact', { name: 'X', email: 'x@example.com', message: '' })
+    const [{ count: after }] = await db`select count(*)::int as count from messages`
+    expect(after).toBe(before)
   })
 })

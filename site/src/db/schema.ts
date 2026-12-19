@@ -36,6 +36,15 @@ export const signups = pgTable('signups', {
   createdAt: createdAt(),
 })
 
+/** What a visitor sent with a contact form. */
+export const messages = pgTable('messages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  email: text('email').notNull(),
+  message: text('message').notNull(),
+  createdAt: createdAt(),
+})
+
 /** An image in the bucket, to pick again in the editor. */
 export const images = pgTable('images', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -86,4 +95,5 @@ export const rscVersions = pgTable('rsc_versions', {
 
 export type Page = typeof pages.$inferSelect
 export type Signup = typeof signups.$inferSelect
+export type Message = typeof messages.$inferSelect
 export type Image = typeof images.$inferSelect
