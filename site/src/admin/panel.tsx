@@ -13,7 +13,7 @@ import { images, pages, signups, type Image, type Page, type Signup } from '@/db
 import { env } from '@/env'
 import { deleteImage } from '@/site/images'
 import { layouts, type Layout } from '@/site/layouts'
-import { addressOf, createPage, deletePage, pageById, savePage, type Saved } from '@/site/pages'
+import { addressOf, createPage, deletePage, pageById, savePage, statusOf, type Saved } from '@/site/pages'
 import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
 import { ImageUpload } from './image-upload'
 import { rows } from './rows'
@@ -40,7 +40,7 @@ const pagesResource = defineResource<Page>()({
       .sortable()
       .cell((_, row) => <Link href={editorOf(row)} className="underline-offset-4 hover:underline">{row.title}</Link>),
     col.text('slug').label('Address').searchable().sortable().cell((_, row) => addressOf(row.slug)),
-    col.boolean('published').sortable(),
+    col.text('published').label('Status').sortable().cell((_, row) => statusOf(row)),
     col.date('updatedAt').label('Last saved').sortable(),
   ],
   form: z.object({

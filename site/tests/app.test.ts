@@ -18,7 +18,8 @@ import { pageMetadata } from '../src/site/metadata'
 import { DEFAULTS, safeCss, saveSettings, siteSettings, themeCss, type Look } from '../src/site/settings'
 import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
-import { createPage, deletePage, savePage, slugRefusal } from '../src/site/pages'
+import { createPage, deletePage, savePage, slugRefusal, statusOf } from '../src/site/pages'
+import { runSchedule } from '../src/site/schedule'
 import { join } from '../src/site/signups'
 import { versions } from '../src/versions'
 import { homeportUser, strangerUser } from './homeport-user'
@@ -538,5 +539,75 @@ describe('site settings', () => {
     await saveSettings(DEFAULTS, owner)
     await deleteImage(logoId)
     expect(await db`select 1 from images where id = ${logoId}`).toHaveLength(0)
+  })
+})
+
+describe('publishing on a date', () => {
+  const at = (ms: number) => new Date(Date.now() + ms)
+  const dated = (slug: string, publishAt: Date | null, unpublishAt: Date | null = null) => ({ ...draft(slug, slug), publishAt, unpublishAt })
+
+  test('a page is shown only between its dates', async () => {
+    const pages = await Promise.all([
+      createPage(dated('dates/past', at(-60_000))),
+      createPage(dated('dates/future', at(3_600_000))),
+      createPage(dated('dates/ended', at(-60_000), at(-1_000))),
+      createPage(dated('dates/ending', null, at(3_600_000))),
+    ])
+    for (const page of pages) if (!('page' in page)) throw new Error(page.refused)
+    const status = async (path: string) => [path, (await app.fetch(path)).status]
+    expect(await Promise.all(['/dates/past', '/dates/future', '/dates/ended', '/dates/ending'].map(status))).toEqual([
+      ['/dates/past', 200],
+      ['/dates/future', 404],
+      ['/dates/ended', 404],
+      ['/dates/ending', 200],
+    ])
+  })
+
+  test('an end before the start is refused', async () => {
+    expect(await createPage(dated('dates/backwards', at(60_000), at(1_000)))).toMatchObject({ field: 'unpublishAt' })
+  })
+
+  test("the drain shows a page whose date came, with no save, and tells homeport the next date", async () => {
+    await runSchedule({ log: () => {} }) // up to now: what the tests before made
+    const soon = await createPage(dated('dates/soon', at(1_500)))
+    if (!('page' in soon)) throw new Error(soon.refused)
+    const later = at(7_200_000)
+    await createPage(dated('dates/later', later))
+    expect((await app.fetch('/dates/soon')).status).toBe(404)
+
+    const lines: string[] = []
+    let counts = await runSchedule({ log: (line) => lines.push(line) })
+    expect(counts.processed).toBe(0)
+    expect(counts.nextDue).toBe(Math.floor(soon.page.publishAt!.getTime() / 1000))
+
+    await Bun.sleep(1_600)
+    counts = await runSchedule({ log: (line) => lines.push(line) })
+    expect(counts).toMatchObject({ processed: 1, failed: 0, waiting: 0 })
+    expect(lines.at(-1)).toMatch(/^homeport-queue: processed=1 failed=0 waiting=0 next_due=\d+$/)
+    expect(await app.markup('/dates/soon')).toContain('dates/soon')
+    // the page ending in an hour (the first test) comes before the one starting in two
+    expect(counts.nextDue).toBeLessThan(Math.floor(later.getTime() / 1000))
+
+    // each date is acted on once
+    expect((await runSchedule({ log: () => {} })).processed).toBe(0)
+  })
+
+  test('the admin says which pages show, wait for their date, have ended, or are drafts', () => {
+    const page = { published: true, publishAt: null, unpublishAt: null }
+    expect(statusOf(page)).toBe('Live')
+    expect(statusOf({ ...page, publishAt: at(60_000) })).toBe('Scheduled')
+    expect(statusOf({ ...page, unpublishAt: at(-60_000) })).toBe('Ended')
+    expect(statusOf({ ...page, published: false, publishAt: at(60_000) })).toBe('Draft')
+  })
+
+  test('a page can ask search engines to leave it out', () => {
+    const page = { slug: 'secret', title: 'Secret', description: '', shareImage: '', noindex: true }
+    expect(pageMetadata(page, DEFAULTS)).toMatchObject({ robots: { index: false } })
+    expect(pageMetadata({ ...page, noindex: false }, DEFAULTS)).not.toHaveProperty('robots')
+  })
+
+  test('homeport drains the schedule on demand', async () => {
+    const yaml = await Bun.file('homeport.yaml').text()
+    expect(yaml).toMatch(/^queue:\n {2}drain: queue:drain$/m)
   })
 })

@@ -16,6 +16,12 @@ export const pages = pgTable('pages', {
   /** The owner's CSS for this page alone, after the site's. */
   css: text('css').notNull().default(''),
   published: boolean('published').notNull().default(false),
+  /** A published page is shown from here on; null: as soon as it is published. */
+  publishAt: timestamp('publish_at', { withTimezone: true }),
+  /** And no longer from here on; null: until it is unpublished. */
+  unpublishAt: timestamp('unpublish_at', { withTimezone: true }),
+  /** Ask search engines to leave it out. */
+  noindex: boolean('noindex').notNull().default(false),
   content: jsonb('content').$type<Content>().notNull(),
   /** One more on every save, so a save over someone else's is refused. */
   version: integer('version').notNull().default(1),
@@ -59,6 +65,15 @@ export const settings = pgTable(
   },
   (t) => [check('settings_one_row', sql`${t.id} = 'site'`)],
 )
+
+/**
+ * When something last ran: the schedule's drain (src/site/schedule.ts) keeps
+ * the moment it looked up to, so each date is acted on once.
+ */
+export const marks = pgTable('marks', {
+  name: text('name').primaryKey(),
+  at: timestamp('at', { withTimezone: true }).notNull(),
+})
 
 /** One-off facts about this site: that its first page was made. */
 export const facts = pgTable('facts', { name: text('name').primaryKey(), createdAt: createdAt() })
