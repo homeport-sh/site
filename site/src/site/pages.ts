@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, gt, isNull, lte, or, sql } from 'drizzle-orm'
 import { cache } from '@rsc-kit/core/cache'
 import { changed } from '@rsc-kit/core/changed'
 import type { Member } from '@/auth'
@@ -12,8 +12,12 @@ export const HOME = 'home'
 export const SLUG = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/
 /** Addresses the app answers itself. */
 const TAKEN = new Set(['admin', 'api'])
+/** The posts are the pages under blog/; /blog itself lists them (src/app/blog). */
+export const BLOG = 'blog'
 
 export const tag = (slug: string) => `page:${slug}`
+/** Kept answers a page is in: its own, the sitemap's, and the blog's when it is a post. */
+export const tagsOf = (slug: string) => [tag(slug), 'sitemap', ...(slug.startsWith(`${BLOG}/`) ? [BLOG] : [])]
 export const addressOf = (slug: string) => (slug === HOME ? '/' : `/${slug}`)
 
 /** A share card must be absolute: an https address, as the bucket's are. */
@@ -24,6 +28,7 @@ const shareImageRefusal = (url: string) =>
 export function slugRefusal(slug: string): string | null {
   if (slug.length > 200 || !SLUG.test(slug)) return 'Lowercase letters, digits and dashes, with / between parts: pricing/teams.'
   if (TAKEN.has(slug.split('/')[0])) return `/${slug.split('/')[0]} is used by the site itself.`
+  if (slug === BLOG) return '/blog lists the posts: a post goes under it, as blog/hello.'
   return null
 }
 
@@ -47,6 +52,26 @@ export function statusOf(page: Pick<Page, 'published' | 'publishAt' | 'unpublish
   if (isLive(page, now)) return 'Live'
   return page.publishAt && new Date(page.publishAt) > now ? 'Scheduled' : 'Ended'
 }
+
+/** The pages a visitor is shown now, for a query: published, and between their dates. */
+export const showing = and(
+  eq(pages.published, true),
+  or(isNull(pages.publishAt), lte(pages.publishAt, sql`now()`)),
+  or(isNull(pages.unpublishAt), gt(pages.unpublishAt, sql`now()`)),
+)
+
+/** What the sitemap lists: the pages shown now that search engines may list. */
+export const listedPages = cache(
+  async () => {
+    const rows = await database()
+      .select({ slug: pages.slug, updatedAt: pages.updatedAt })
+      .from(pages)
+      .where(and(showing, eq(pages.noindex, false)))
+      .orderBy(pages.slug)
+    return rows.map(({ slug, updatedAt }) => ({ slug, updatedAt: updatedAt.toISOString() }))
+  },
+  { key: 'pages.listed', revalidate: 3600, tags: () => ['sitemap'] },
+)
 
 const bySlug = cache(
   async (slug: string): Promise<Page | null> =>
@@ -110,7 +135,7 @@ export async function createPage(draft: Draft): Promise<Saved> {
   if (badDates) return badDates
   const [page] = await database().insert(pages).values(draft).onConflictDoNothing({ target: pages.slug }).returning()
   if (!page) return taken(draft.slug)
-  await changed(tag(page.slug))
+  await changed(...tagsOf(page.slug))
   await scheduled(page)
   return { page }
 }
@@ -145,7 +170,7 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
   }
   if (!page) return { refused: 'This page was saved somewhere else since you opened it. Reload to see that version.' }
   // The address it had and the one it has: the old one must stop answering.
-  await changed(...new Set([tag(before.slug), tag(page.slug)]))
+  await changed(...new Set([...tagsOf(before.slug), ...tagsOf(page.slug)]))
   await scheduled(page)
   return { page }
 }
@@ -164,5 +189,5 @@ export async function copyPage(id: string, to: { title: string; slug: string }):
 
 export async function deletePage(id: string): Promise<void> {
   const [gone] = await database().delete(pages).where(eq(pages.id, id)).returning()
-  if (gone) await changed(tag(gone.slug))
+  if (gone) await changed(...tagsOf(gone.slug))
 }

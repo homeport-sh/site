@@ -56,6 +56,9 @@ async function signUp(page: string, email: string) {
   return await (await app.fetch(page, { method: 'POST', body })).text()
 }
 
+/** A moment this far from now. */
+const at = (ms: number) => new Date(Date.now() + ms)
+
 const owner = { id: 'u-1', name: 'Ada', email: 'ada@example.com', roles: ['owner'] }
 const member = { ...owner, id: 'u-2', roles: ['member'] }
 async function made(slug: string, heading: string, published = true) {
@@ -543,7 +546,6 @@ describe('site settings', () => {
 })
 
 describe('publishing on a date', () => {
-  const at = (ms: number) => new Date(Date.now() + ms)
   const dated = (slug: string, publishAt: Date | null, unpublishAt: Date | null = null) => ({ ...draft(slug, slug), publishAt, unpublishAt })
 
   test('a page is shown only between its dates', async () => {
@@ -628,5 +630,61 @@ describe('duplicating a page', () => {
     expect(await copyPage(page.id, { title: 'Again', slug: 'launch-two' })).toMatchObject({ field: 'slug' })
     expect(await copyPage(page.id, { title: 'Again', slug: 'admin' })).toMatchObject({ field: 'slug' })
     expect(await copyPage('00000000-0000-0000-0000-000000000000', { title: 'Again', slug: 'fresh' })).toMatchObject({ refused: expect.stringContaining('deleted') })
+  })
+})
+
+describe('the blog', () => {
+  // posts are the pages under blog/, dated by when they start showing
+  const post = (n: number, extra: object = {}) => createPage({ ...draft(`blog/post-${n}`, `Post ${n}`), publishAt: new Date(Date.UTC(2026, 0, n)), ...extra })
+
+  beforeAll(async () => {
+    for (let n = 1; n <= 11; n++) await post(n)
+    await post(20, { published: false })
+    await post(21, { publishAt: at(3_600_000) })
+    await post(22, { publishAt: null, unpublishAt: at(-1_000) })
+    await post(23, { noindex: true, publishAt: new Date(Date.UTC(2025, 0, 1)) })
+    await createPage(draft('not-a-post', 'Not a post'))
+  })
+
+  const listed = (html: string) => [...html.matchAll(/href="\/(blog\/post-\d+)"/g)].map(([, slug]) => slug)
+
+  test('/blog lists the posts that show, newest first, ten to a page', async () => {
+    expect(listed(await app.markup('/blog'))).toEqual(['blog/post-11', 'blog/post-10', 'blog/post-9', 'blog/post-8', 'blog/post-7', 'blog/post-6', 'blog/post-5', 'blog/post-4', 'blog/post-3', 'blog/post-2'])
+    const second = await app.markup('/blog?page=2')
+    expect(listed(second)).toEqual(['blog/post-1', 'blog/post-23'])
+    expect(second).toContain('href="/blog"')
+    expect((await app.fetch('/blog?page=9')).status).toBe(404)
+  })
+
+  test('a post that starts showing joins the list when the schedule drains, with no save', async () => {
+    const soon = await createPage({ ...draft('blog/post-30', 'Post 30'), publishAt: at(1_500) })
+    if (!('page' in soon)) throw new Error(soon.refused)
+    expect(listed(await app.markup('/blog'))).not.toContain('blog/post-30')
+    await Bun.sleep(1_600)
+    await runSchedule({ log: () => {} })
+    expect(listed(await app.markup('/blog'))[0]).toBe('blog/post-30')
+  })
+
+  test('/blog itself is the list, not a page', () => {
+    expect(slugRefusal('blog')).toContain('/blog')
+    expect(slugRefusal('blog/hello')).toBeNull()
+  })
+
+  test('the feed has the posts that show, with absolute links', async () => {
+    const response = await app.fetch('/blog/rss.xml')
+    expect(response.headers.get('content-type')).toContain('xml')
+    const xml = await response.text()
+    expect(xml).toContain('<link>https://acme.example/blog/post-11</link>')
+    expect(xml).toContain('<title>Post 11</title>')
+    expect(xml).not.toContain('post-20<')
+    expect(xml).not.toContain('post-21<')
+  })
+
+  test('the sitemap lists the pages that show and may be listed', async () => {
+    const xml = await (await app.fetch('/sitemap.xml')).text()
+    expect(xml).toContain('<loc>https://acme.example/blog/post-11</loc>')
+    expect(xml).toContain('<loc>https://acme.example/blog</loc>')
+    expect(xml).toContain('<loc>https://acme.example/not-a-post</loc>')
+    for (const hidden of ['post-20', 'post-21', 'post-22', 'post-23']) expect(xml).not.toContain(`/blog/${hidden}<`)
   })
 })

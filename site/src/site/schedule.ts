@@ -3,7 +3,7 @@ import { changed } from '@rsc-kit/core/changed'
 import { database } from '@/db'
 import { marks, pages } from '@/db/schema'
 import { env } from '@/env'
-import { tag } from './pages'
+import { tagsOf } from './pages'
 
 // A page with a date is shown from it (pages.ts isLive), but homeport's edge
 // keeps the copy it had until told otherwise, and nothing is saved at that
@@ -34,7 +34,7 @@ export async function runSchedule({ log = console.log }: { log?: (line: string) 
     .select({ slug: pages.slug })
     .from(pages)
     .where(and(eq(pages.published, true), or(came(pages.publishAt), came(pages.unpublishAt))))
-  if (due.length > 0) await changed(...due.map(({ slug }) => tag(slug)))
+  if (due.length > 0) await changed(...new Set(due.flatMap(({ slug }) => tagsOf(slug))))
   await db.insert(marks).values({ name: MARK, at: now }).onConflictDoUpdate({ target: marks.name, set: { at: now } })
 
   const [next] = await db
