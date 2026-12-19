@@ -698,10 +698,11 @@ describe('the contact form', () => {
   test('keeps what a visitor sends, for the admin to read', async () => {
     const result = await createPage({ ...draft('contact', 'Contact'), content: contact() })
     if (!('page' in result)) throw new Error(result.refused)
-    const answer = await send('/contact', { name: 'Grace', email: 'Grace@Example.com', message: 'Do you ship to the moon?' })
+    const answer = await send('/contact?ref=ad', { name: 'Grace', email: 'Grace@Example.com', message: 'Do you ship to the moon?' })
     expect(answer).toContain('we will reply')
-    const [kept] = await db`select name, email, message from messages where message = 'Do you ship to the moon?'`
-    expect(kept).toEqual({ name: 'Grace', email: 'grace@example.com', message: 'Do you ship to the moon?' })
+    const [kept] = await db`select name, email, message, page from messages where message = 'Do you ship to the moon?'`
+    // the page it was sent from, without its query
+    expect(kept).toEqual({ name: 'Grace', email: 'grace@example.com', message: 'Do you ship to the moon?', page: '/contact' })
     const list = await (await app.fetch('/admin/messages', { headers: signedIn() })).text()
     expect(list).toContain('Do you ship to the moon?')
   })
