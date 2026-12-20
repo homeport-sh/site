@@ -18,9 +18,11 @@ const PAUSE = 120
 export function DrawnBlock({ type, spec, props }: { type: string; spec: BlockSpec; props: Record<string, unknown> }) {
   const drawings = useContext(DrawingsContext)
   const key = drawingKey(type, spec, props)
-  const [shown, setShown] = useState(key)
-  const [failed, setFailed] = useState(false)
   const ready = drawings.has(key)
+  // The last drawing shown: none yet for a block the page did not arrive with
+  // (a kept draft), so its first drawing changes this and shows.
+  const [shown, setShown] = useState(ready ? key : undefined)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (ready) return
@@ -52,7 +54,7 @@ export function DrawnBlock({ type, spec, props }: { type: string; spec: BlockSpe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ready])
 
-  const ui = drawings.get(ready ? key : shown)
+  const ui = ready ? drawings.get(key) : shown && drawings.get(shown)
   return (
     <>
       {ui ?? <div className="mx-auto h-24 w-full max-w-3xl animate-pulse rounded-lg bg-muted" />}
