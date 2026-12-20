@@ -10,6 +10,7 @@ import { installVersionSource } from '@rsc-kit/core/changed'
 import { createTestApp } from '@rsc-kit/core/testing'
 import { blocks, check, specs } from '../src/blocks'
 import { drawingKey } from '../src/blocks/spec'
+import { notices } from './preload'
 import { dropDraft, keepDraft, readDraft } from '../src/editor/draft'
 import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
@@ -703,6 +704,12 @@ describe('the contact form', () => {
     const [kept] = await db`select name, email, message, page from messages where message = 'Do you ship to the moon?'`
     // the page it was sent from, without its query
     expect(kept).toEqual({ name: 'Grace', email: 'grace@example.com', message: 'Do you ship to the moon?', page: '/contact' })
+    // and its owners are told, by homeport, with Grace to reply to
+    expect(notices.at(-1)).toEqual({
+      subject: 'New message from Grace',
+      text: 'Do you ship to the moon?\n\nFrom Grace (grace@example.com), on /contact',
+      reply_to: 'grace@example.com',
+    })
     const list = await (await app.fetch('/admin/messages', { headers: signedIn() })).text()
     expect(list).toContain('Do you ship to the moon?')
   })

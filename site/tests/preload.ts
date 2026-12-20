@@ -14,3 +14,15 @@ process.env.HOMEPORT_AUTH_PUBLIC_KEY = publicKey
 process.env.SITE_TITLE = 'Acme Rockets'
 process.env.SITE_TAGLINE = 'Small rockets, launched weekly.'
 process.env.APP_URL = 'https://acme.example'
+
+// homeport's notify URL (HOMEPORT_NOTIFY_URL): what the app posts to it is
+// kept here for the tests to read
+export const notices: unknown[] = []
+const notify = Bun.serve({
+  port: 0,
+  async fetch(request) {
+    notices.push(await request.json())
+    return new Response(null, { status: 202 })
+  },
+})
+process.env.HOMEPORT_NOTIFY_URL = `http://127.0.0.1:${notify.port}/v1/notify/test`

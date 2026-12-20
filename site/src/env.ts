@@ -36,6 +36,9 @@ export const env = createEnv({
     // Tells homeport the schedule changed, so it drains it (src/site/schedule.ts)
     // without waiting for its next look. homeport sets it.
     HOMEPORT_QUEUE_KICK_URL: z.url().optional(),
+    // Tells the site's owners of a new message, by email from homeport
+    // (src/site/messages.ts). homeport sets it.
+    HOMEPORT_NOTIFY_URL: z.url().optional(),
   },
   clientPrefix: 'VITE_',
   client: {},
