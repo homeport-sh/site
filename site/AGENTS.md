@@ -203,7 +203,7 @@ const client = createActionClient()
 export const authed = client.use(async ({ next }) => {
   const user = await currentUser()
 
-  if (!user) throw new ServerAuthenticationError()
+  if (!user) return refuse('Sign in first.', undefined, { status: 401 })
 
   return next({ ctx: { user } })
 })
