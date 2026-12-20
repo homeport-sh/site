@@ -71,7 +71,7 @@ const pagesResource = defineResource<Page>()({
   source: {
     ...rows<Page>(pages),
     // Straight into the editor: a page that was only named is not finished.
-    create: async ({ title, slug, layout }) =>
+    create: async ({ title, slug, layout }): Promise<never> =>
       redirect(editorOf(saved(await createPage({ title, slug, description: '', shareImage: '', css: '', published: false, content: layouts[layout].content(title, '') })))),
     update: async (id, { title, slug }) => {
       const [page, user] = await Promise.all([pageById(id), currentUser()])
