@@ -28,5 +28,6 @@ export type Content = BlockOnPage[]
  * the spec's order, since an edit can move them.
  */
 export function drawingKey(type: string, spec: BlockSpec, props: Record<string, unknown>): string {
-  return JSON.stringify([type, ...Object.keys(spec.fields).map((name) => props[name] ?? null)])
+  // a field the block was saved without counts as its start, as the editor shows it
+  return JSON.stringify([type, ...Object.keys(spec.fields).map((name) => props[name] ?? spec.start[name] ?? null)])
 }
