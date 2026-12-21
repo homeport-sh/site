@@ -45,7 +45,7 @@
     "oxc-transform-react": "latest",
     "oxlint": "^1.81.0",
     "oxlint-tsgolint": "^7.0.2003",
-    "rsc-kit": "0.64.0",
+    "rsc-kit": "0.65.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.1.5"
