@@ -1,4 +1,4 @@
-<!-- rsc-kit:start {"version":"0.57.1","host":"bun","sourceDir":"src","env":true,"pwa":false,"backend":false} -->
+<!-- rsc-kit:start {"version":"0.70.0","host":"bun","sourceDir":"src","env":true,"pwa":false} -->
 # Working in this project
 
 React Server Components through `@rsc-kit/core`, a Vite plugin. Routes are
@@ -46,8 +46,7 @@ Follow these on every change. Each is explained further down.
   written.
 - **Metadata is `export const metadata`** (or `generateMetadata`), never tags in
   a page's markup.
-- **Never edit generated files**: `.rsc-kit/`, `src/server-actions/`,
-  `rsc-host.json`. Change what they are generated from.
+- **Never edit generated files**: `.rsc-kit/`. Change what they are generated from.
 - **Secrets are generated, never invented or committed**: `openssl rand -base64 32`,
   kept in `.env` (ignored) and the platform's secret settings.
 - **Ask before guessing**: `how_to` has the pattern for anything here; a
@@ -196,14 +195,14 @@ build, warns in dev, and answers 404:
 
 ```ts
 'use server'
-import { createActionClient } from '@rsc-kit/core/action'
+import { createActionClient, refuse } from '@rsc-kit/core/action'
 
 const client = createActionClient()
 
 export const authed = client.use(async ({ next }) => {
   const user = await currentUser()
 
-  if (!user) return refuse('Sign in first.', undefined, { status: 401 })
+  if (!user) refuse('Sign in first.', undefined, { status: 401 })
 
   return next({ ctx: { user } })
 })
@@ -244,6 +243,10 @@ export const searchParams = z.object({ page: z.coerce.number().int().min(1).defa
 Bad `params` answer 404, bad `searchParams` reach the error boundary. Do
 not hand-parse `Number(searchParams.get('page'))`.
 
+Without a schema a page's `searchParams` is a `Promise<URLSearchParams>`:
+`(await searchParams).get('q')`, never `const { q } = await searchParams`.
+The typecheck fails a page whose props say otherwise.
+
 ## Api routes
 
 `src/app/**/route.ts`, exporting `GET`, `POST` and so on.
@@ -270,7 +273,8 @@ await changed(`team:${team}:repos`)   // after the write commits
 ```
 
 Name the data with ids, as narrowly as it changes. More than one process
-needs a shared store, and production needs `RSC_SIGNING_SECRET` - declared in `env.ts`, required in production, so a deploy without it fails at startup:
+needs a shared store, and production needs `RSC_SIGNING_SECRET` - declared
+in `env.ts`, required in production, so a deploy without it fails at startup:
 `how_to({ topic: 'refresh-on' })`, or the Live data guide.
 
 ## Things that are not this project
