@@ -24,7 +24,8 @@ const saved = (result: Saved): Page => {
 }
 
 const editorOf = (page: Page) => `/admin/pages/${page.id}` as const
-const layoutNames = Object.keys(layouts) as [Layout, ...Layout[]]
+// A page added later is an About or a Services more often than a second home: blank until another is picked.
+const layoutNames: [Layout, ...Layout[]] = ['blank', ...(Object.keys(layouts) as Layout[]).filter((name) => name !== 'blank')]
 
 // A new page is named and given a layout here; its edit page is the visual
 // editor (src/app/admin/pages/[id]/page.tsx), which wins over the panel's.
@@ -72,7 +73,7 @@ const pagesResource = defineResource<Page>()({
     ...rows<Page>(pages),
     // Straight into the editor: a page that was only named is not finished.
     create: async ({ title, slug, layout }) =>
-      redirect(editorOf(saved(await createPage({ title, slug, description: '', shareImage: '', css: '', published: false, content: layouts[layout].content(title, '') })))),
+      redirect(editorOf(saved(await createPage({ title, slug, description: '', shareImage: '', css: '', published: false, content: layouts[layout].content(title) })))),
     update: async (id, { title, slug }) => {
       const [page, user] = await Promise.all([pageById(id), currentUser()])
       if (!user) return fieldErrors({ title: 'Sign in again to save.' })

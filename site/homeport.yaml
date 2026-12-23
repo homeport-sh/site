@@ -4,7 +4,7 @@
 # plan has it - on Free the site is made without it, and the editor says so.
 template:
   title: Site
-  description: A website with an admin panel and a visual page editor. Starts as a waitlist or coming-soon page.
+  description: A website with an admin panel and a visual page editor. Starts as a business site, a waitlist or a coming-soon page.
   needs: [postgres, public-storage]
   ask:
     - name: SITE_TITLE
@@ -14,6 +14,15 @@ template:
       label: Tagline
       help: One line under the heading.
       optional: true
+    # the names of src/site/layouts.ts, in its order
+    - name: SITE_LAYOUT
+      label: Start as
+      help: A business site has a home page, a contact page and a menu. You can change everything in the editor.
+      options:
+        - { value: business, label: Business }
+        - { value: waitlist, label: Waitlist }
+        - { value: coming-soon, label: Coming soon }
+        - { value: blank, label: Blank }
 
 # Pages with a date: homeport runs `./app queue:drain` after a save and at
 # the next date it reports, so the edge drops a page's copy when it starts

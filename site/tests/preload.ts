@@ -13,6 +13,7 @@ process.env.RSC_SIGNING_SECRET = 'a signing secret for the tests only'
 process.env.HOMEPORT_AUTH_PUBLIC_KEY = publicKey
 process.env.SITE_TITLE = 'Acme Rockets'
 process.env.SITE_TAGLINE = 'Small rockets, launched weekly.'
+process.env.SITE_LAYOUT = 'waitlist'
 process.env.APP_URL = 'https://acme.example'
 
 // homeport's notify URL (HOMEPORT_NOTIFY_URL): what the app posts to it is
