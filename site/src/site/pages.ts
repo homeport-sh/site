@@ -5,6 +5,7 @@ import type { Member } from '@/auth'
 import type { Content } from '@/blocks/spec'
 import { database } from '@/db'
 import { pages, type Page } from '@/db/schema'
+import { settingsTag } from './links'
 import { kick } from './schedule'
 
 /** The page served at /. */
@@ -46,6 +47,9 @@ export function isLive(page: Pick<Page, 'published' | 'publishAt' | 'unpublishAt
   return page.published && (from === null || from <= now.getTime()) && (until === null || until > now.getTime())
 }
 
+/** When a page shows, to compare across a save. */
+const whenShown = ({ published, publishAt, unpublishAt }: Page) => JSON.stringify([published, publishAt, unpublishAt])
+
 /** What the admin's list says of a page. */
 export function statusOf(page: Pick<Page, 'published' | 'publishAt' | 'unpublishAt'>, now = new Date()): 'Live' | 'Scheduled' | 'Ended' | 'Draft' {
   if (!page.published) return 'Draft'
@@ -86,6 +90,15 @@ export async function pageAt(path: string): Promise<Page | null> {
   if (slugRefusal(slug)) return null
   const page = await bySlug(slug)
   return page && isLive(page) ? page : null
+}
+
+/** Every page, for the settings to link to: its title, address and whether it shows. */
+export async function pagesToLink() {
+  const rows = await database()
+    .select({ id: pages.id, title: pages.title, slug: pages.slug, published: pages.published, publishAt: pages.publishAt, unpublishAt: pages.unpublishAt })
+    .from(pages)
+    .orderBy(pages.title)
+  return rows.map((page) => ({ id: page.id, title: page.title, at: addressOf(page.slug), status: statusOf(page) }))
 }
 
 export async function pageById(id: string): Promise<Page | null> {
@@ -170,7 +183,8 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
   }
   if (!page) return { refused: 'This page was saved somewhere else since you opened it. Reload to see that version.' }
   // The address it had and the one it has: the old one must stop answering.
-  await changed(...new Set([...tagsOf(before.slug), ...tagsOf(page.slug)]))
+  const moved = before.slug !== page.slug || whenShown(before) !== whenShown(page)
+  await changed(...new Set([...tagsOf(before.slug), ...tagsOf(page.slug), ...(moved ? await settingsTag([id]) : [])]))
   await scheduled(page)
   return { page }
 }
@@ -189,5 +203,5 @@ export async function copyPage(id: string, to: { title: string; slug: string }):
 
 export async function deletePage(id: string): Promise<void> {
   const [gone] = await database().delete(pages).where(eq(pages.id, id)).returning()
-  if (gone) await changed(...tagsOf(gone.slug))
+  if (gone) await changed(...tagsOf(gone.slug), ...(await settingsTag([id])))
 }

@@ -13,7 +13,8 @@ import { DEFAULTS, FONTS, lookSchema, RADII, type Look } from './look-options'
 
 export { DEFAULTS, FONTS, lookSchema, RADII, SCHEMES, type Look } from './look-options'
 
-const SETTINGS = 'settings'
+/** Kept answers the settings are in: every public page's. */
+export const SETTINGS = 'settings'
 const columns = {
   name: settings.name,
   logo: settings.logo,
@@ -23,6 +24,9 @@ const columns = {
   font: settings.font,
   radius: settings.radius,
   scheme: settings.scheme,
+  menu: settings.menu,
+  footerText: settings.footerText,
+  footerLinks: settings.footerLinks,
   css: settings.css,
 }
 
@@ -36,7 +40,7 @@ export const siteSettings = cache(
   { key: 'settings', revalidate: 3600, tags: [SETTINGS] },
 )
 
-export type SavedLook = { saved: Look } | { refused: string; field?: keyof Look }
+export type SavedLook = { saved: Look } | { refused: string; field?: string }
 
 /**
  * Saves the settings for everyone at once. The custom CSS is the owner's
@@ -46,7 +50,7 @@ export async function saveSettings(typed: Look, by: Member): Promise<SavedLook> 
   const checked = lookSchema.safeParse(typed)
   if (!checked.success) {
     const issue = checked.error.issues[0]
-    return { refused: issue.message, field: issue.path[0] as keyof Look }
+    return { refused: issue.message, field: issue.path.join('.') }
   }
   const look = checked.data
   const before = await siteSettings()

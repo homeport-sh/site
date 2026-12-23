@@ -41,6 +41,11 @@ roundness and light / dark / system. A page can have its own share image,
 set in the editor beside its title and description. A save is on the site at
 once: the pages' kept copies at the edge are replaced.
 
+**Menu and footer**: up to eight links each, to a page of the site or to any
+address, and a few lines of text in the footer. A link to a page follows it
+when its address changes, and is left out while the page isn't showing. With
+neither set, pages are as they were.
+
 The theme becomes CSS variables (`--primary`, `--radius`, `--site-font`) in a
 `<style>` after the app's stylesheet. **Custom CSS** goes after that, so it
 wins. Only the app's owner can change it; the rest of the team sees it. A
@@ -60,7 +65,8 @@ Hook it on these classes:
 | Class | |
 |---|---|
 | `main.site` | each page; `data-scheme` is `system`, `light` or `dark` |
-| `.site-header`, `.site-logo` | the logo bar, when there's a logo |
+| `.site-header`, `.site-logo`, `.site-name` | the bar at the top, when there's a logo or a menu; the site's name stands in for a missing logo |
+| `.site-menu`, `.site-footer`, `.site-footer-links` | the menu, the footer and its links |
 | `.site-hero` | a heading block |
 | `.site-hero .highlight` | the words a heading block sets to stand out (in the accent colour until styled) |
 | `.site-text` | a text block |
