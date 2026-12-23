@@ -1,8 +1,9 @@
 # Site
 
 A website with an admin panel and a visual page editor. A homeport template:
-created from the dashboard with its database, live in under a minute. Its
-first page is a waitlist (or coming soon, or blank).
+created from the dashboard with its database, live in under a minute. It
+starts as a business site (a home page, a contact page and a menu), a
+waitlist, a coming-soon page or a blank one.
 
 - `/`, `/about`, `/pricing/teams`: the pages made in the admin. Rendered on
   their first visit and kept by the edge (`revalidate`), so a visit doesn't
@@ -11,7 +12,7 @@ first page is a waitlist (or coming soon, or blank).
   homeport team alone: `protect: [/admin]` in homeport.yaml. homeport signs
   you in and tells the app who you are (`Homeport-User`); there is no
   password of the app's own. Taking someone off the team shuts them out.
-- `./app migrate` creates the tables and, the first time, the home page;
+- `./app migrate` creates the tables and, the first time, the first pages;
   homeport runs it before each release.
 
 ## The editor
@@ -98,7 +99,7 @@ For example, a teal glow behind the heading and points as pills:
 | `HOMEPORT_AUTH_PUBLIC_KEY` | set by homeport; checks who is at `/admin`. Unset under `bun dev`, you are let in |
 | `SITE_TITLE`, `SITE_TAGLINE` | the first page's heading and the line under it |
 | `APP_URL` | the site's address, e.g. `https://acme.com`. homeport sets it to the app's main domain; set your own to override. Gives a shared link its `og:url` |
-| `SITE_LAYOUT` | what the first page starts as: `waitlist`, `coming-soon`, `blank` |
+| `SITE_LAYOUT` | what the site starts as: `business`, `waitlist`, `coming-soon`, `blank` |
 | `AWS_PUBLIC_*` | a public bucket for images, set by homeport when you add public storage (Storage tab). Without it, an image is given by its address |
 
 ## Working on it

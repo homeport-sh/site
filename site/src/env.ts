@@ -16,13 +16,14 @@ export const env = createEnv({
     // app that protects a path. Missing, /admin opens to no one - except
     // under `bun dev`, which has no edge in front of it.
     HOMEPORT_AUTH_PUBLIC_KEY: z.string().optional(),
-    // What the first page starts as: read once, when the tables are made.
-    SITE_TITLE: z.string().trim().min(1).max(80).default('Something new is coming'),
-    SITE_TAGLINE: z.string().trim().max(200).default('Leave your email and we will tell you the day it opens.'),
+    // What the first pages start as: read once, when the tables are made.
+    SITE_TITLE: z.string().trim().min(1).max(80).default('My site'),
+    // Without one, the line is the layout's own (src/site/layouts.ts).
+    SITE_TAGLINE: z.string().trim().max(200).optional(),
     // The site's address, https://example.com: the root layout's metadataBase,
     // so a shared link names the page (og:url). homeport sets it.
     APP_URL: z.url().optional(),
-    SITE_LAYOUT: z.enum(['waitlist', 'coming-soon', 'blank']).default('waitlist'),
+    SITE_LAYOUT: z.enum(['business', 'waitlist', 'coming-soon', 'blank']).default('business'),
     // A public bucket for images: homeport sets these when one is attached
     // (Storage, Public storage). Without it the editor takes an image's
     // address instead of a file.

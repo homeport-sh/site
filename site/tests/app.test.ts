@@ -30,9 +30,9 @@ const url = process.env.DATABASE_URL!
 const db = new SQL({ url, max: 1 })
 
 /** `./app migrate`, from the build: what homeport runs before a release. */
-async function migrate() {
+async function migrate(env: Record<string, string | undefined> = {}) {
   const run = Bun.spawn(['bun', path(process.cwd(), '.output/server/commands.mjs'), 'migrate'], {
-    env: process.env,
+    env: { ...process.env, ...env },
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -84,6 +84,55 @@ describe('migrate', () => {
     expect((await migrate()).code).toBe(0)
 
     expect(await db`select slug, title, published from pages`).toEqual([{ slug: 'home', title: 'Acme Rockets', published: true }])
+  })
+})
+
+describe('what a site starts as', () => {
+  // beside the tests' own database, one made for this alone
+  const name = `${new URL(url).pathname.slice(1)}_business`
+  const at = Object.assign(new URL(url), { pathname: `/${name}` }).href
+  let site: SQL
+  beforeAll(async () => {
+    await db.unsafe(`drop database if exists "${name}"`)
+    await db.unsafe(`create database "${name}"`)
+    site = new SQL({ url: at, max: 1 })
+  })
+  afterAll(async () => {
+    await site.close()
+    await db.unsafe(`drop database if exists "${name}"`)
+  })
+
+  test('a business: a home and a contact page, with a menu to both, made once only', async () => {
+    const business = { DATABASE_URL: at, SITE_LAYOUT: undefined, SITE_TAGLINE: undefined }
+    expect(await migrate(business)).toMatchObject({ code: 0, err: '' })
+    const made = await site`select id, slug, title, description, published, content from pages order by slug desc`
+    expect(made.map(({ slug, title, published }: { slug: string; title: string; published: boolean }) => [slug, title, published])).toEqual([
+      ['home', 'Acme Rockets', true],
+      ['contact', 'Contact', true],
+    ])
+    const [home, contact] = made
+    for (const page of made) expect(check(page.content)).toEqual({ content: page.content })
+    expect(home.content.map(({ type }: { type: string }) => type)).toEqual(['hero', 'button', 'features', 'questions'])
+    expect(home.content[1].props.link).toBe('/contact')
+    expect(contact.content.map(({ type }: { type: string }) => type)).toEqual(['hero', 'contact'])
+    // the prompts are for the owner: a search engine is never given one
+    expect([home.description, contact.description]).toEqual(['', ''])
+    expect(await site`select name, menu, footer_text from settings`).toEqual([
+      { name: 'Acme Rockets', footer_text: '', menu: [{ label: 'Home', to: home.id }, { label: 'Contact', to: contact.id }] },
+    ])
+
+    // an owner who deletes them doesn't get them back on the next release
+    await site`delete from pages`
+    await site`delete from settings`
+    expect((await migrate(business)).code).toBe(0)
+    expect(await site`select (select count(*) from pages) + (select count(*) from settings) as n`).toEqual([{ n: '0' }])
+  })
+
+  test('New app offers every one of them, the business first', async () => {
+    const { template } = Bun.YAML.parse(await Bun.file('homeport.yaml').text()) as { template: { ask: { name: string; options?: { value: string; label: string }[] }[] } }
+    const options = template.ask.find(({ name }) => name === 'SITE_LAYOUT')?.options ?? []
+    expect(options).toEqual(Object.entries(layouts).map(([value, { label }]) => ({ value, label })))
+    expect(options[0].value).toBe('business')
   })
 })
 
@@ -199,6 +248,12 @@ describe('the admin', () => {
       }
     }
     expect((await app.fetch('/admin/pages/nothing', { headers: signedIn() })).status).toBe(404)
+  })
+
+  test('a page added later starts blank until another start is picked', async () => {
+    const html = await (await app.fetch('/admin/pages/new', { headers: signedIn() })).text()
+    const picked = html.slice(html.indexOf('Start from')).match(/<input[^>]*name="layout"[^>]*>/)?.[0] ?? html.slice(html.indexOf('Start from'), html.indexOf('Start from') + 1500)
+    expect(picked).toContain('value="blank"')
   })
 
   test('there is no sign-in page of its own', async () => {
