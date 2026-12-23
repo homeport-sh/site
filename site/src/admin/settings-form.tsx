@@ -124,7 +124,7 @@ export function SettingsForm({ look, pages, owner, uploads }: { look: Look; page
                 label="CSS for every page"
                 help={
                   owner
-                    ? 'After the theme, so it wins. Each block has a class to style it by: .site-hero, .site-text, .site-features, .site-image, .site-signup, .site-button, .site-opening; .site-header holds the logo and .site-menu, .site-footer is below the blocks. A colour that should change with light or dark: light-dark(light one, dark one).'
+                    ? 'After the theme, so it wins. Each block has a class to style it by: .site-hero, .site-text, .site-features, .site-prices, .site-questions, .site-quotes, .site-image, .site-signup, .site-button, .site-opening; .site-header holds the logo and .site-menu, .site-footer is below the blocks. A colour that should change with light or dark: light-dark(light one, dark one).'
                     : "Only the app's owner can change this."
                 }
                 error={error('css')}

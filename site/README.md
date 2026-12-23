@@ -71,6 +71,7 @@ Hook it on these classes:
 | `.site-hero .highlight` | the words a heading block sets to stand out (in the accent colour until styled) |
 | `.site-text` | a text block |
 | `.site-features` | a points block |
+| `.site-prices`, `.site-questions`, `.site-quotes` | prices, questions and answers, customer quotes |
 | `.site-image` | an image block |
 | `.site-signup` | the sign-up form |
 | `.site-button` | a button |
