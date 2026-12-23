@@ -48,6 +48,17 @@ function Button({ label, link }: { label: string; link: string }) {
   )
 }
 
+function Included({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null
+  return (
+    <ul className="mt-4 grid list-disc gap-1.5 pl-4 text-sm text-muted-foreground">
+      {lines.map((text, i) => (
+        <li key={i}>{text}</li>
+      ))}
+    </ul>
+  )
+}
+
 // The heading with its first run of the words to stand out in a span the
 // site's CSS can style (.highlight); in the accent colour until it does.
 function marked(heading: string, words: string): ReactNode {
@@ -139,6 +150,144 @@ export const blocks: Record<string, AnyBlock> = {
             </li>
           ))}
         </ul>
+      </section>
+    ),
+  }),
+  prices: block({
+    label: 'Prices',
+    group: 'Business',
+    schema: z.object({
+      heading: line(120),
+      plans: z
+        .array(z.object({ name: line(60), price: line(40), note: line(120), included: line(1000), label: line(60), link: line(2000) }))
+        .max(4)
+        .default([]),
+    }),
+    fields: {
+      heading: { type: 'text', label: 'Heading' },
+      plans: {
+        type: 'list',
+        label: 'Plans (up to 4)',
+        item: 'name',
+        fields: {
+          name: { type: 'text', label: 'Name' },
+          price: { type: 'text', label: 'Price' },
+          note: { type: 'text', label: 'Line below the price' },
+          included: { type: 'textarea', label: 'What it includes, one on each line' },
+          label: { type: 'text', label: 'Button' },
+          link: { type: 'text', label: 'Where the button goes' },
+        },
+        start: { name: 'A plan', price: '$0', note: '', included: 'What it includes', label: '', link: '' },
+      },
+    },
+    start: {
+      heading: 'Prices',
+      plans: [
+        { name: 'First plan', price: '$0', note: 'per month', included: 'What it includes\nOne on each line', label: 'Contact us', link: '/contact' },
+        { name: 'Second plan', price: '$0', note: 'per month', included: 'What it includes\nOne on each line', label: 'Contact us', link: '/contact' },
+      ],
+    },
+    draw: ({ heading, plans }) => (
+      <section className={`${wide} py-10`}>
+        {heading && <h2 className="font-display text-3xl text-balance">{heading}</h2>}
+        <ul className="mt-6 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">
+          {plans.map((plan, i) => (
+            <li key={i} className="flex flex-col rounded-lg border p-5">
+              <h3 className="font-medium">{plan.name}</h3>
+              <p className="mt-3 font-display text-4xl">{plan.price}</p>
+              {plan.note && <p className="mt-1 text-sm text-muted-foreground">{plan.note}</p>}
+              <Included lines={plan.included.split('\n').map((text) => text.trim()).filter(Boolean)} />
+              {plan.label && (
+                <p className="mt-auto pt-6">
+                  <Button label={plan.label} link={plan.link} />
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ),
+  }),
+  questions: block({
+    label: 'Questions and answers',
+    group: 'Business',
+    schema: z.object({
+      heading: line(120),
+      items: z.array(z.object({ question: line(200), answer: line(2000) })).max(24).default([]),
+    }),
+    fields: {
+      heading: { type: 'text', label: 'Heading' },
+      items: {
+        type: 'list',
+        label: 'Questions',
+        item: 'question',
+        fields: { question: { type: 'text', label: 'Question' }, answer: { type: 'textarea', label: 'Answer' } },
+        start: { question: 'A question customers ask', answer: 'Answer it in a sentence or two.' },
+      },
+    },
+    start: {
+      heading: 'Questions and answers',
+      items: [
+        { question: 'A question customers ask', answer: 'Answer it in a sentence or two.' },
+        { question: 'Another question', answer: 'Answer it in a sentence or two.' },
+      ],
+    },
+    draw: ({ heading, items }) => (
+      <section className={`${wide} py-10`}>
+        {heading && <h2 className="font-display text-3xl text-balance">{heading}</h2>}
+        <div className="mt-6 border-b">
+          {items.map((item, i) => (
+            <details key={i} className="group border-t">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 font-medium [&::-webkit-details-marker]:hidden">
+                {item.question}
+                <span aria-hidden className="text-xl leading-none text-muted-foreground transition-transform group-open:rotate-45">+</span>
+              </summary>
+              <p className="pb-5 leading-relaxed text-pretty whitespace-pre-line text-muted-foreground">{item.answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+    ),
+  }),
+  quotes: block({
+    label: 'Customer quotes',
+    group: 'Business',
+    schema: z.object({
+      heading: line(120),
+      items: z.array(z.object({ quote: line(600), name: line(80), role: line(120) })).max(12).default([]),
+    }),
+    fields: {
+      heading: { type: 'text', label: 'Heading' },
+      items: {
+        type: 'list',
+        label: 'Quotes',
+        item: 'name',
+        fields: {
+          quote: { type: 'textarea', label: 'What they said' },
+          name: { type: 'text', label: 'Name' },
+          role: { type: 'text', label: 'Who they are: a job, a company, a town' },
+        },
+        start: { quote: 'Paste a customer’s words here.', name: 'Their name', role: '' },
+      },
+    },
+    start: { heading: 'What customers say', items: [{ quote: 'Paste a customer’s words here.', name: 'Their name', role: '' }] },
+    draw: ({ heading, items }) => (
+      <section className={`${wide} py-10`}>
+        {heading && <h2 className="font-display text-3xl text-balance">{heading}</h2>}
+        <div className="mt-6 grid gap-x-8 gap-y-8 sm:grid-cols-[repeat(auto-fit,minmax(18rem,1fr))]">
+          {items.map((item, i) => (
+            <figure key={i} className="border-l-2 border-primary pl-5">
+              <blockquote className="text-lg leading-relaxed text-pretty whitespace-pre-line">{item.quote}</blockquote>
+              {(item.name || item.role) && (
+                <figcaption className="mt-3 text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">{item.name}</span>
+                  {item.name && item.role && ', '}
+                  {item.role}
+                </figcaption>
+              )}
+            </figure>
+          ))}
+        </div>
       </section>
     ),
   }),

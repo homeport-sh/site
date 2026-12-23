@@ -246,6 +246,42 @@ describe('blocks', () => {
     expect(blocks.hero.schema.parse({ eyebrow: '', heading: 'Old', lead: '', align: 'left' })).toMatchObject({ highlight: '' })
   })
 
+  const drawn = (type: string, props: Record<string, unknown>) =>
+    renderToStaticMarkup(blocks[type].draw(blocks[type].schema.parse({ ...blocks[type].start, ...props }) as never) as ReactElement)
+  const refuses = (type: string, props: Record<string, unknown>) => check([{ type, props: { ...blocks[type].start, ...props, id: 'a' } }])
+
+  test('prices: a plan has its price, what is included line by line, and a button; an empty part draws nothing', () => {
+    const plan = { name: 'Check-up', price: '$40', note: 'per visit', included: 'Cleaning\n\n X-ray ', label: 'Book', link: '/contact' }
+    const html = drawn('prices', { heading: 'Prices', plans: [plan, { ...plan, note: '', included: '', label: '' }] })
+    const [first, second] = html.split('</li><li class="flex').slice(0, 2)
+    for (const shown of ['Check-up', '$40', 'per visit', 'Cleaning', 'X-ray', 'href="/contact"']) expect(first).toContain(shown)
+    expect(first.match(/<li>/g)).toHaveLength(2) // the empty line is no line
+    for (const gone of ['per visit', '<ul class="mt', '<a ']) expect(second).not.toContain(gone)
+    expect(drawn('prices', { heading: '', plans: [] })).not.toContain('<h2')
+    expect(refuses('prices', { plans: Array.from({ length: 5 }, () => plan) })).toEqual({ refused: 'Prices' })
+    expect(drawn('prices', { plans: [{ ...plan, link: 'javascript:alert(1)' }] })).not.toContain('javascript:')
+  })
+
+  test('questions open and close without JavaScript, each on its own', () => {
+    const html = drawn('questions', { heading: 'Asked often', items: [{ question: 'Do you take walk-ins?', answer: 'Yes.\nBefore noon.' }, { question: 'Parking?', answer: '' }] })
+    expect(html.match(/<details/g)).toHaveLength(2)
+    expect(html).toMatch(/<summary[^>]*>Do you take walk-ins\?/)
+    expect(html).toContain('Yes.\nBefore noon.')
+    expect(html).not.toContain('<script')
+    expect(drawn('questions', { heading: '', items: [] })).not.toContain('<h2')
+    expect(refuses('questions', { items: Array.from({ length: 25 }, () => ({ question: 'a', answer: 'b' })) })).toEqual({ refused: 'Questions and answers' })
+  })
+
+  test("quotes: a customer's words with who said them", () => {
+    const html = drawn('quotes', { heading: 'Kind words', items: [{ quote: 'Painless.', name: 'Ada B.', role: 'Patient' }, { quote: 'Quick.', name: '', role: '' }] })
+    expect(html.match(/<blockquote/g)).toHaveLength(2)
+    expect(html.match(/<figcaption/g)).toHaveLength(1)
+    for (const shown of ['Painless.', 'Ada B.', 'Patient']) expect(html).toContain(shown)
+    // it starts by asking for a real one, never with one made up
+    expect(JSON.stringify(blocks.quotes.start)).toContain('Paste a customer’s words here')
+    expect(refuses('quotes', { items: [{ quote: 'x'.repeat(601), name: '', role: '' }] })).toEqual({ refused: 'Customer quotes' })
+  })
+
   test('a drawing is named by the data, whatever order it is in', () => {
     const spec = specs().text
     expect(drawingKey('text', spec, { body: 'b', heading: 'a', id: '1' })).toBe(drawingKey('text', spec, { id: '2', heading: 'a', body: 'b' }))
