@@ -3,6 +3,7 @@ import { changed } from '@rsc-kit/core/changed'
 import { database } from '@/db'
 import { marks, pages } from '@/db/schema'
 import { env } from '@/env'
+import { settingsTag } from './links'
 import { tagsOf } from './pages'
 
 // A page with a date is shown from it (pages.ts isLive), but homeport's edge
@@ -31,10 +32,10 @@ export async function runSchedule({ log = console.log }: { log?: (line: string) 
   const since = mark?.at ?? new Date(0)
   const came = (column: typeof pages.publishAt) => and(gt(column, since), lte(column, now))
   const due = await db
-    .select({ slug: pages.slug })
+    .select({ id: pages.id, slug: pages.slug })
     .from(pages)
     .where(and(eq(pages.published, true), or(came(pages.publishAt), came(pages.unpublishAt))))
-  if (due.length > 0) await changed(...new Set(due.flatMap(({ slug }) => tagsOf(slug))))
+  if (due.length > 0) await changed(...new Set(due.flatMap(({ slug }) => tagsOf(slug))), ...(await settingsTag(due.map(({ id }) => id))))
   await db.insert(marks).values({ name: MARK, at: now }).onConflictDoUpdate({ target: marks.name, set: { at: now } })
 
   const [next] = await db

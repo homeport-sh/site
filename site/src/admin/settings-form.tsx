@@ -5,6 +5,7 @@ import { Form } from '@rsc-kit/core/form'
 import { ImageField } from '@/editor/image-field'
 import { saveSettings } from '@/server/settings'
 import { FONTS, RADII, SCHEMES, type Look } from '@/site/look-options'
+import { LinksField, type PageToLink } from './links-field'
 
 const box = 'rounded-md border border-input bg-transparent px-3 py-1.5 text-sm'
 
@@ -35,7 +36,7 @@ function Choices({ name, options, start }: { name: string; options: Record<strin
 const labels = <T extends Record<string, { label: string }>>(o: T) => Object.fromEntries(Object.entries(o).map(([k, { label }]) => [k, label]))
 
 /** The site's settings: anyone on the team saves them, the custom CSS only the owner. */
-export function SettingsForm({ look, owner, uploads }: { look: Look; owner: boolean; uploads: boolean }) {
+export function SettingsForm({ look, pages, owner, uploads }: { look: Look; pages: PageToLink[]; owner: boolean; uploads: boolean }) {
   return (
     // Kept after a save, not reset: a reset puts back what the page loaded
     // with, so a save looked undone though the site had it.
@@ -66,6 +67,19 @@ export function SettingsForm({ look, owner, uploads }: { look: Look; owner: bool
               {image('logo', 'Logo', 'Shown at the top of every page.')}
               {image('favicon', 'Favicon', 'The small picture in a browser tab: a square PNG. Without one, the logo is used.')}
               {image('shareImage', 'Share image', 'The picture a shared link shows, 1200 × 630. A page can have its own, in the editor.')}
+            </section>
+
+            <section className="grid gap-5">
+              <h2 className="text-lg font-medium">Menu and footer</h2>
+              <Setting label="Menu" help="At the top of every page, beside the logo or the site's name. A page that isn't showing is left out." error={error('menu')}>
+                <LinksField name="menu" start={look.menu} pages={pages} error={error} />
+              </Setting>
+              <Setting label="Footer text" help="At the bottom of every page: your company, its address, a phone number." error={error('footerText')}>
+                <textarea name="footerText" defaultValue={look.footerText} maxLength={500} rows={3} className={box} />
+              </Setting>
+              <Setting label="Footer links" error={error('footerLinks')}>
+                <LinksField name="footerLinks" start={look.footerLinks} pages={pages} error={error} />
+              </Setting>
             </section>
 
             <section className="grid gap-5">
@@ -110,7 +124,7 @@ export function SettingsForm({ look, owner, uploads }: { look: Look; owner: bool
                 label="CSS for every page"
                 help={
                   owner
-                    ? 'After the theme, so it wins. Each block has a class to style it by: .site-hero, .site-text, .site-features, .site-image, .site-signup, .site-button, .site-opening; .site-header holds the logo. A colour that should change with light or dark: light-dark(light one, dark one).'
+                    ? 'After the theme, so it wins. Each block has a class to style it by: .site-hero, .site-text, .site-features, .site-image, .site-signup, .site-button, .site-opening; .site-header holds the logo and .site-menu, .site-footer is below the blocks. A colour that should change with light or dark: light-dark(light one, dark one).'
                     : "Only the app's owner can change this."
                 }
                 error={error('css')}

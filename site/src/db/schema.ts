@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import type { Content } from '@/blocks/spec'
+import type { SiteLink } from '@/site/look-options'
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 
@@ -71,6 +72,10 @@ export const settings = pgTable(
     font: text('font').notNull().default('default'),
     radius: text('radius').notNull().default('default'),
     scheme: text('scheme').notNull().default('system'),
+    /** The links beside the logo on every page, and what is below it. */
+    menu: jsonb('menu').$type<SiteLink[]>().notNull().default([]),
+    footerText: text('footer_text').notNull().default(''),
+    footerLinks: jsonb('footer_links').$type<SiteLink[]>().notNull().default([]),
     css: text('css').notNull().default(''),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

@@ -1,7 +1,7 @@
 // The whole app as it is deployed, without a port or a browser, against a
 // real Postgres: TEST_DATABASE_URL, or site_test on localhost
 // (createdb site_test). Its tables are dropped first.
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { join as path } from 'node:path'
 import { SQL } from 'bun'
 import type { ReactElement } from 'react'
@@ -546,6 +546,105 @@ describe('site settings', () => {
     await saveSettings(DEFAULTS, owner)
     await deleteImage(logoId)
     expect(await db`select 1 from images where id = ${logoId}`).toHaveLength(0)
+  })
+})
+
+describe('the menu and footer', () => {
+  const link = (label: string, to: string) => ({ label, to })
+  const look = (changes: Partial<Look>): Look => ({ ...DEFAULTS, ...changes })
+  const part = (html: string, tag: string) => html.match(new RegExp(`<${tag} [^>]*>.*?</${tag}>`, 's'))?.[0] ?? ''
+  const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([, to, label]) => [label, to])
+  const settingsVersion = async () => Number((await db`select version from rsc_versions where name like '%settings'`)[0]?.version ?? 0)
+  // it frames every page: leave none for the tests after
+  afterAll(async () => void (await saveSettings(DEFAULTS, owner)))
+
+  test('without either, a page is drawn exactly as before', async () => {
+    await saveSettings(DEFAULTS, owner)
+    expect(await app.markup('/')).toMatch(/<main class="site min-h-dvh pb-20" data-scheme="system"><div class="site-hero">/)
+    await saveSettings(look({ logo: 'https://files.example/uploads/logo.png', name: 'Acme' }), owner)
+    expect(await app.markup('/')).toContain(
+      '<header class="site-header mx-auto flex w-full max-w-3xl px-5 pt-8"><a href="/" class="site-logo-link"><img src="https://files.example/uploads/logo.png" alt="Acme" class="site-logo h-9 w-auto"/></a></header><div class="site-hero">',
+    )
+    expect(await app.markup('/')).not.toContain('<footer')
+  })
+
+  test('are on every page, the blog too: pages by where they are, addresses as typed', async () => {
+    const page = await made('menu/services', 'Services')
+    await saveSettings(
+      look({ menu: [link('What we do', page.id), link('Blog', '/blog'), link('Shop', 'shop.example/sale')], footerText: '© Acme\n1 Main St', footerLinks: [link('Email us', 'mailto:a@acme.example')] }),
+      owner,
+    )
+    for (const at of ['/', '/menu/services', '/blog']) {
+      const html = await app.markup(at)
+      // no logo: the site's name takes its place
+      expect([at, links(part(html, 'header'))]).toEqual([
+        at,
+        [
+          ['Acme Rockets', '/'],
+          ['What we do', '/menu/services'],
+          ['Blog', '/blog'],
+          ['Shop', 'https://shop.example/sale'],
+        ],
+      ])
+      expect(part(html, 'header')).toContain('class="site-menu')
+      expect(part(html, 'footer')).toContain('class="site-footer')
+      expect(part(html, 'footer')).toContain('© Acme\n1 Main St')
+      expect(links(part(html, 'footer'))).toEqual([['Email us', 'mailto:a@acme.example']])
+    }
+  })
+
+  test('a page that moves takes its link along; one no longer shown leaves the menu', async () => {
+    const page = await made('menu/before', 'Moving')
+    const other = await made('menu/unrelated', 'Unrelated')
+    await saveSettings(look({ menu: [link('Moving', page.id)] }), owner)
+    const menu = async () => links(part(await app.markup('/'), 'nav'))
+    expect(await menu()).toEqual([['Moving', '/menu/before']])
+
+    let version = await settingsVersion()
+    await savePage(page.id, 1, draft('menu/after', 'Moving'), owner)
+    expect(await menu()).toEqual([['Moving', '/menu/after']])
+    expect(await settingsVersion()).toBeGreaterThan(version)
+
+    // what no menu shows replaces no other page's kept copy
+    version = await settingsVersion()
+    await savePage(page.id, 2, draft('menu/after', 'New words'), owner)
+    await savePage(other.id, 1, draft('menu/elsewhere', 'Unrelated'), owner)
+    expect(await settingsVersion()).toBe(version)
+
+    await savePage(page.id, 3, draft('menu/after', 'Moving', false), owner)
+    expect(await menu()).toEqual([])
+    expect(await app.markup('/')).not.toContain('<header class="site-header')
+    await savePage(page.id, 4, draft('menu/after', 'Moving'), owner)
+    expect(await menu()).toEqual([['Moving', '/menu/after']])
+    await deletePage(page.id)
+    expect(await menu()).toEqual([])
+  })
+
+  test('a page joins the menu of every page on its date', async () => {
+    const soon = await createPage({ ...draft('menu/soon', 'Soon'), publishAt: at(1_500) })
+    if (!('page' in soon)) throw new Error(soon.refused)
+    await saveSettings(look({ footerLinks: [link('Soon', soon.page.id)] }), owner)
+    expect(await app.markup('/')).not.toContain('/menu/soon')
+    await runSchedule({ log: () => {} })
+    const version = await settingsVersion()
+    await Bun.sleep(1_600)
+    await runSchedule({ log: () => {} })
+    expect(await settingsVersion()).toBeGreaterThan(version)
+    expect(links(part(await app.markup('/'), 'footer'))).toEqual([['Soon', '/menu/soon']])
+  })
+
+  test('refuses a link a browser would run, one without words, and a ninth', async () => {
+    const refused = async (changes: Partial<Look>) => (await saveSettings(look(changes), owner)) as { field?: string }
+    expect(await refused({ menu: [link('Ok', '/a'), link('Bad', 'javascript:alert(1)')] })).toMatchObject({ field: 'menu.1.to' })
+    expect(await refused({ footerLinks: [link('', '/a')] })).toMatchObject({ field: 'footerLinks.0.label' })
+    expect(await refused({ menu: Array.from({ length: 9 }, () => link('A', '/a')) })).toMatchObject({ field: 'menu' })
+  })
+
+  test('the settings page lists the pages to pick, and says which are not shown', async () => {
+    await made('menu/hidden', 'Not ready', false)
+    const html = await (await app.fetch('/admin/settings', { headers: signedIn() })).text()
+    expect(html).toContain('Menu and footer')
+    expect(html).toContain('Not ready')
   })
 })
 
