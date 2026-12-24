@@ -1,2 +1,16 @@
 node_modules
+.output
+dist
+*.bun-build
+*.log
 .DS_Store
+
+# Rewritten by the build every run: the types, the route table and the build
+# report, and the modules the app imports the backend's actions from.
+.rsc-kit/
+src/server-actions/
+
+# Secrets. The example is the one to commit.
+.env
+.env.*
+!.env.example

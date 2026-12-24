@@ -1,6 +1,5 @@
-# Each template, checked as homeport ships it: types, lint, its build, and
-# its tests against a real Postgres (./app migrate from the build included).
-# GitHub's runners, never ours: this repository is public.
+# The site, checked as homeport ships it: types, lint, its build, and its
+# tests against a real Postgres (./app migrate from the build included).
 name: ci
 on:
   pull_request:
@@ -9,11 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  template:
-    strategy:
-      fail-fast: false
-      matrix:
-        template: [waitlist, site]
+  site:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -21,19 +16,16 @@ jobs:
         image: postgres:18
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ${{ matrix.template }}_test
+          POSTGRES_DB: site_test
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
-    defaults:
-      run:
-        working-directory: ${{ matrix.template }}
     # the build reads the app's variables, as on homeport (a build there
     # gets them, the database's included)
     env:
       RSC_SIGNING_SECRET: only-for-these-tests
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/${{ matrix.template }}_test
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/${{ matrix.template }}_test
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/site_test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/site_test
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
