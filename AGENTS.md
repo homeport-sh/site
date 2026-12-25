@@ -1,4 +1,4 @@
-<!-- rsc-kit:start {"version":"0.70.0","host":"bun","sourceDir":"src","env":true,"pwa":false} -->
+<!-- rsc-kit:start {"version":"0.72.1","host":"bun","sourceDir":"src","env":true,"pwa":false} -->
 # Working in this project
 
 React Server Components through `@rsc-kit/core`, a Vite plugin. Routes are
@@ -240,7 +240,8 @@ export const params = z.object({ slug: z.string().min(1) })
 export const searchParams = z.object({ page: z.coerce.number().int().min(1).default(1) })
 ```
 
-Bad `params` answer 404, bad `searchParams` reach the error boundary. Do
+`PageProps<'/posts/[slug]'>`, a global type, gives the page its props from its
+route and these schemas. Bad `params` answer 404, bad `searchParams` reach the error boundary. Do
 not hand-parse `Number(searchParams.get('page'))`.
 
 Without a schema a page's `searchParams` is a `Promise<URLSearchParams>`:
