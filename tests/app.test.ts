@@ -1467,7 +1467,7 @@ describe('a picture copied from an address', () => {
     for (const address of ['https://127.0.0.1/a.png', 'https://[::ffff:169.254.169.254]/a.png', 'http://images.example/a.png', 'file:///etc/passwd']) {
       expect([address, await copyPicture(address)]).toEqual([address, { refused: expect.stringContaining('public https address') }])
     }
-    expect(await copyPicture('not an address')).toEqual({ refused: expect.stringContaining('could not be fetched') })
+    expect(await copyPicture('not an address')).toEqual({ refused: expect.stringContaining('public https address') })
   })
 
   test('what is not a picture is not kept, whatever it says it is', async () => {
