@@ -37,6 +37,9 @@ const pictures = (uploads: boolean, status: Uploading) =>
   Image.extend({
     // an address the page would show: never the picture's own data, nor a file on someone's disk
     parseHTML: () => [{ tag: 'img[src^="https://"]' }, { tag: 'img[src^="/"]' }],
+    // Not Tiptap's own file handler: it treats every paste that has HTML the
+    // same way, so either Word's text is lost or a picture copied from a web
+    // page stays on that site.
     addProseMirrorPlugins() {
       const { editor } = this
       const take = (data: DataTransfer | null, at?: number) => {
@@ -50,7 +53,8 @@ const pictures = (uploads: boolean, status: Uploading) =>
         new Plugin({
           props: {
             handlePaste: (_view, event) => take(event.clipboardData),
-            handleDrop: (view, event) => take(event.dataTransfer, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos),
+            // a picture dragged from one place in the text to another is the editor's to move
+            handleDrop: (view, event) => !view.dragging && take(event.dataTransfer, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos),
           },
         }),
       ]
