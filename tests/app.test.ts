@@ -1448,6 +1448,11 @@ describe('a picture copied from an address', () => {
     expect(await pictureFrom('https://images.example/a.png', 100, stand)).toEqual({ bytes: png })
   })
 
+  test('a name that never answers is given up on', async () => {
+    const stand: Net = { resolve: () => new Promise(() => {}), get: () => Promise.reject(new Error('asked')) }
+    expect(await pictureFrom('https://images.example/a.png', 100, stand, 50)).toEqual({ refused: 'The picture could not be fetched from there.' })
+  }, 2000)
+
   test('what is not a picture is not kept, whatever it says it is', async () => {
     for (const text of ['<svg xmlns="http://www.w3.org/2000/svg"/>', '<html>', '']) expect(await keepPicture(new TextEncoder().encode(text))).toBeNull()
   })

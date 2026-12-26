@@ -80,15 +80,18 @@ const internet: Net = {
 }
 
 /** The bytes at a public https address, or why not. What they are is checked where they are kept (storage.ts). */
-export async function pictureFrom(address: string, most: number, net: Net = internet): Promise<{ bytes: Uint8Array<ArrayBuffer> } | { refused: string }> {
-  const signal = AbortSignal.timeout(20_000)
+export async function pictureFrom(address: string, most: number, net: Net = internet, within = 20_000): Promise<{ bytes: Uint8Array<ArrayBuffer> } | { refused: string }> {
+  const signal = AbortSignal.timeout(within)
+  // looking a name up can't be stopped, only no longer waited for
+  const late = new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(signal.reason), { once: true }))
+  late.catch(() => {})
   let at = address
   try {
     for (let hop = 0; hop < 4; hop++) {
       const url = URL.canParse(at) ? new URL(at) : null
       if (url?.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return { refused: 'The picture needs a full public address, starting https://.' }
       const host = url.hostname.replace(/^\[|\]$/g, '')
-      const found = isIP(host) ? [{ address: host, family: isIP(host) }] : await net.resolve(host)
+      const found = isIP(host) ? [{ address: host, family: isIP(host) }] : await Promise.race([net.resolve(host), late])
       // one private answer is enough to refuse: which would be used is not ours to say
       if (found.length === 0 || !found.every((one) => isPublicAddress(one.address))) return { refused: 'That address is not on the public internet.' }
       const { status, location, body } = await net.get(url, found.find(({ family }) => family === 4) ?? found[0], most, signal)
