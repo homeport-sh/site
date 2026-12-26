@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { fetchQuery } from '@rsc-kit/core/queryClient'
-import { keepImage, listImages, signImage } from '@/server/editor'
-import { shrink } from './shrink'
+import { listImages } from '@/server/editor'
+import { upload } from './upload'
 
 type Image = { url: string; name: string }
 
@@ -16,17 +16,9 @@ export function ImageField({ value, onChange, uploads, label }: { value: string;
   async function send(file: File) {
     setState('sending')
     setProblem(null)
-    try {
-      const signed = (await signImage()).data
-      if (!signed) throw new Error()
-      const put = await fetch(signed.url, { method: 'PUT', body: await shrink(file) })
-      if (!put.ok) throw new Error()
-      const kept = await keepImage({ key: signed.key, name: file.name })
-      if (kept.data) onChange(kept.data.url)
-      else setProblem(kept.validationErrors?.image?.[0] ?? 'That file could not be kept.')
-    } catch {
-      setProblem('The upload did not finish. Try again.')
-    }
+    const sent = await upload(file)
+    if ('url' in sent) onChange(sent.url)
+    else setProblem(sent.problem)
     setState(null)
   }
 

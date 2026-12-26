@@ -3,6 +3,7 @@ import * as z from 'zod'
 import { contact } from '@/forms/contact'
 import { signup } from '@/forms/signup'
 import { href, imageSrc } from '@/lib/href'
+import { RichText, richText } from './rich-text'
 import type { BlockOnPage, BlockSpec, Content, FieldSpec } from './spec'
 
 // The blocks a page is built from. Server components, all of them: they may
@@ -102,15 +103,13 @@ export const blocks: Record<string, AnyBlock> = {
   text: block({
     label: 'Text',
     group: 'Text',
-    schema: z.object({ heading: line(120), body: line(10_000) }),
-    fields: { heading: { type: 'text', label: 'Heading' }, body: { type: 'textarea', label: 'Text' } },
-    start: { heading: 'A section', body: 'Write a few sentences here. Leave an empty line to start a new paragraph.' },
+    schema: z.object({ heading: line(120), body: richText }),
+    fields: { heading: { type: 'text', label: 'Heading' }, body: { type: 'rich', label: 'Text' } },
+    start: { heading: 'A section', body: '<p>Write a few sentences here.</p>' },
     draw: ({ heading, body }) => (
       <section className={`${wide} py-8`}>
         {heading && <h2 className="font-display text-3xl text-balance">{heading}</h2>}
-        {body.split(/\n\s*\n/).filter(Boolean).map((paragraph, i) => (
-          <p key={i} className="mt-4 leading-relaxed text-pretty whitespace-pre-line text-muted-foreground">{paragraph}</p>
-        ))}
+        <RichText text={body} />
       </section>
     ),
   }),

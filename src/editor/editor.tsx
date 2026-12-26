@@ -4,11 +4,12 @@ import '@puckeditor/core/no-external.css'
 import { Button, createUsePuck, Puck, type Config, type Data, type Field } from '@puckeditor/core'
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Link from '@rsc-kit/core/Link'
-import type { BlockSpec, Content, FieldSpec } from '@/blocks/spec'
+import { toEdit, type BlockSpec, type Content, type FieldSpec } from '@/blocks/spec'
 import { savePage } from '@/server/editor'
 import { DrawingsContext, DrawnBlock } from './drawn-block'
 import { dropDraft, keepDraft, readDraft } from './draft'
 import { ImageField } from './image-field'
+import { richField } from './rich-field'
 
 // Puck itself - dragging, the side panels, undo - is the browser's. What is
 // on the canvas is not: see drawn-block.tsx.
@@ -110,6 +111,8 @@ function fieldFor(spec: FieldSpec, uploads: boolean): Field {
         label: spec.label,
         render: ({ value, onChange }) => <ImageField label={spec.label} value={(value as string | undefined) ?? ''} onChange={onChange} uploads={uploads} />,
       }
+    case 'rich':
+      return richField(spec.label, uploads)
     case 'date':
       return {
         type: 'custom',
@@ -248,6 +251,8 @@ function Canvas({ children, document }: { children: ReactNode; document?: Docume
   return <>{children}</>
 }
 const overrides = { headerActions: Actions, iframe: Canvas }
+// Text with formatting reaches a block as the text it is: the server draws it.
+const fieldTransforms = { richtext: ({ value }: { value: unknown }) => value }
 
 const never = () => () => {}
 
@@ -261,7 +266,7 @@ export function Editor(props: Props) {
 }
 
 /** The page, or the draft this browser kept for it: what Puck starts from. */
-function opening(page: EditedPage, owner: boolean) {
+function opening(page: EditedPage, kinds: Props['kinds'], owner: boolean) {
   const { title, slug, description, shareImage, css, published, publishAt, unpublishAt, noindex } = page
   // who may change the CSS is who is editing now, whatever a draft says
   const readOnly = { css: !owner }
@@ -272,7 +277,7 @@ function opening(page: EditedPage, owner: boolean) {
   const kept = draft.data as Data
   return {
     opened,
-    data: { ...opened, ...kept, root: { ...kept.root, readOnly } } as Data,
+    data: { ...opened, ...kept, content: toEdit(kinds, kept.content as Content), root: { ...kept.root, readOnly } } as Data,
     // saved against the version it started from: a newer save is never overwritten
     version: draft.version,
     said: { text: `Restored unsaved changes from ${new Date(draft.at).toLocaleString()}.${since}`, discard: true },
@@ -282,7 +287,7 @@ function opening(page: EditedPage, owner: boolean) {
 function Editing({ page, kinds, drawn, uploads, preview, owner }: Props) {
   const [drawings] = useState(() => new Map(drawn.map(({ key, ui }) => [key, ui])))
   const [config] = useState(() => configOf(kinds, uploads, preview))
-  const [first] = useState(() => opening(page, owner))
+  const [first] = useState(() => opening(page, kinds, owner))
   const { opened } = first
   const [live, setLive] = useState<{ version: number; slug: string; published: boolean; showing?: boolean }>({ version: first.version, slug: page.slug, published: page.published })
   const [kept, setKept] = useState(() => written(opened))
@@ -334,6 +339,7 @@ function Editing({ page, kinds, drawn, uploads, preview, owner }: Props) {
             headerTitle={page.title}
             height="100dvh"
             overrides={overrides}
+            fieldTransforms={fieldTransforms}
             onChange={(data) => {
               const text = written(data)
               if (text === now) return

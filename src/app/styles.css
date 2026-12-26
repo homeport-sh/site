@@ -179,3 +179,37 @@ select {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
     no-repeat right 0.75rem center / 1rem;
 }
+
+/* Writing in the editor's side panel (src/editor/rich-field.tsx): the menu
+   takes as many rows as it needs, and what Puck has no look for has one. */
+.rich-menu > div:first-child {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.rich-text .ProseMirror {
+  table {
+    width: 100%;
+    margin-block: 0.75rem;
+    border-collapse: collapse;
+  }
+  :is(th, td) {
+    border: 1px solid var(--border);
+    padding: 0.25rem 0.5rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  .selectedCell {
+    background: var(--accent);
+  }
+  img {
+    margin-block: 0.75rem;
+    max-width: 100%;
+    border-radius: var(--radius);
+  }
+  .ProseMirror-selectednode {
+    outline: 2px solid var(--primary);
+  }
+  a {
+    text-decoration: underline;
+  }
+}
