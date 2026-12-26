@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import type { Member } from '@/auth'
 import { database } from '@/db'
 import { pages, pageVersions, waiting, type Page } from '@/db/schema'
-import { CSS_REFUSAL, draftRefusal, GONE, pageById, savePage, STALE, type Draft, type Saved } from './pages'
+import { cssRefusal, draftRefusal, gone, pageById, savePage, stale, type Draft, type Saved } from './pages'
 
 // Changes to a page that wait to be put live, and what the page was before.
 //
@@ -43,13 +43,13 @@ export async function keepForLater(id: string, version: number, draft: Draft, by
   const refusal = draftRefusal(draft)
   if (refusal) return refusal
   const [before, held] = await Promise.all([pageById(id), waitingFor(id)])
-  if (!before) return GONE
+  if (!before) return gone()
   // over CSS the owner left waiting, a member still saves the rest
-  if (draft.css !== (held?.draft ?? before).css && !by.roles.includes('owner')) return CSS_REFUSAL
+  if (draft.css !== (held?.draft ?? before).css && !by.roles.includes('owner')) return cssRefusal()
   return database().transaction(async (tx) => {
     const { set, where } = stepped(id, version)
     const [page] = await tx.update(pages).set(set).where(where).returning()
-    if (!page) return STALE
+    if (!page) return stale()
     const row = { draft: toKeep(draft), by: by.name, at: new Date() }
     await tx.insert(waiting).values({ pageId: id, ...row }).onConflictDoUpdate({ target: waiting.pageId, set: row })
     return { page }
@@ -61,7 +61,7 @@ export async function discardWaiting(id: string, version: number): Promise<Saved
   return database().transaction(async (tx) => {
     const { set, where } = stepped(id, version)
     const [page] = await tx.update(pages).set(set).where(where).returning()
-    if (!page) return STALE
+    if (!page) return stale()
     await tx.delete(waiting).where(eq(waiting.pageId, id))
     return { page }
   })
@@ -99,7 +99,7 @@ export async function earlierVersion(id: string, versionId: string): Promise<{ d
  */
 export async function bringBack(id: string, version: number, versionId: string, by: Member): Promise<Saved> {
   const [page, held, old] = await Promise.all([pageById(id), waitingFor(id), earlierVersion(id, versionId)])
-  if (!page) return GONE
+  if (!page) return gone()
   if (!old) return { refused: 'That version is no longer kept.' }
   if (held) return { refused: 'This page has changes waiting. Put them live or discard them first.' }
   const { slug, published, publishAt, unpublishAt, noindex } = page

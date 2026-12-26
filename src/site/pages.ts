@@ -146,9 +146,9 @@ export function draftRefusal(draft: Draft): { refused: string; field: 'slug' | '
   if (refusal) return { refused: refusal, field: 'slug' }
   return shareImageRefusal(draft.shareImage) ?? datesRefusal(draft)
 }
-export const CSS_REFUSAL = { refused: 'Only the app’s owner can change this page’s CSS.', field: 'css' as const }
-export const GONE = { refused: 'This page was deleted.' }
-export const STALE = { refused: 'This page was saved somewhere else since you opened it. Reload to see that version.' }
+export const cssRefusal = () => ({ refused: 'Only the app’s owner can change this page’s CSS.', field: 'css' as const })
+export const gone = () => ({ refused: 'This page was deleted.' })
+export const stale = () => ({ refused: 'This page was saved somewhere else since you opened it. Reload to see that version.' })
 
 export async function createPage(draft: Draft): Promise<Saved> {
   const refusal = draftRefusal(draft)
@@ -170,9 +170,9 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
   const refusal = draftRefusal(draft)
   if (refusal) return refusal
   const before = await pageById(id)
-  if (!before) return GONE
-  if (before.version !== version) return STALE
-  if (draft.css !== before.css && !by.roles.includes('owner')) return CSS_REFUSAL
+  if (!before) return gone()
+  if (before.version !== version) return stale()
+  if (draft.css !== before.css && !by.roles.includes('owner')) return cssRefusal()
   let page: Page | undefined
   try {
     page = await database().transaction(async (tx) => {
@@ -195,7 +195,7 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
     if (isUniqueViolation(error)) return taken(draft.slug)
     throw error
   }
-  if (!page) return STALE
+  if (!page) return stale()
   // The address it had and the one it has: the old one must stop answering.
   const moved = before.slug !== page.slug || whenShown(before) !== whenShown(page)
   await changed(...new Set([...tagsOf(before.slug), ...tagsOf(page.slug), ...(moved ? await settingsTag([id]) : [])]))
@@ -210,7 +210,7 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
  */
 export async function copyPage(id: string, to: { title: string; slug: string }): Promise<Saved> {
   const from = await pageById(id)
-  if (!from) return GONE
+  if (!from) return gone()
   const { description, shareImage, css, noindex, content } = from
   return createPage({ ...to, description, shareImage, css, noindex, content, published: false, publishAt: null, unpublishAt: null })
 }
