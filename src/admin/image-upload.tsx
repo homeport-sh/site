@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from '@rsc-kit/core/Link'
 import type { CustomFieldProps } from '@rsc-kit/press'
 import { shrink } from '@/editor/shrink'
 
@@ -40,6 +41,11 @@ export function ImageUpload({ value, onChange, name, label, error, disabled, upl
           if (file) void send(file)
         }}
       />
+      {!value && (
+        <Link href="/admin/photos" className="w-fit text-muted-foreground underline underline-offset-4">
+          Add several at once
+        </Link>
+      )}
       {sending && <p className="text-muted-foreground">Uploading…</p>}
       {shown && <p className="text-destructive">{shown}</p>}
     </div>
