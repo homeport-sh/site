@@ -56,8 +56,13 @@ the site's name (after each page's title), logo, favicon, share image (the
 picture for a shared link, 1200 × 630), accent colour, font (Geist, Inter,
 Source Serif 4, Geist Mono; served from the app, no Google Fonts), corner
 roundness and light / dark / system. A page can have its own share image,
-set in the editor beside its title and description. A save is on the site at
-once: the pages' kept copies at the edge are replaced.
+set in the editor beside its title and description.
+
+They are saved as a page is: **Put live** changes every page at once (the
+kept copies at the edge are replaced), and **Save for later** keeps the
+changes for the team, with a **Preview** on any page. The last 20 are under
+**History**, to look at and bring back. A page's own preview shows the site's
+look as it is now, not the one that waits.
 
 **Menu and footer**: up to eight links each, to a page of the site or to any
 address, and a few lines of text in the footer. A link to a page follows it

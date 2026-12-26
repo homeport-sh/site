@@ -1,9 +1,10 @@
 import { Suspense } from 'react'
 import Link from '@rsc-kit/core/Link'
 import { notFound } from '@rsc-kit/core/not-found'
-import { When } from '@/admin/when'
+import { Versions } from '@/admin/versions'
 import { pageById } from '@/site/pages'
-import { earlierVersions, VERSIONS_KEPT } from '@/site/waiting'
+import { VERSIONS_KEPT } from '@/site/settings'
+import { earlierVersions } from '@/site/waiting'
 
 type Props = { params: Promise<{ id: string }> }
 
@@ -28,25 +29,7 @@ async function Loaded({ params }: Props) {
         <h1 className="text-2xl font-semibold">Earlier versions of “{page.title}”</h1>
         <p className="text-muted-foreground">Each time what visitors see changes, the page as it was is kept here: the last {VERSIONS_KEPT}. Look at one, and bring it back if you want it.</p>
       </header>
-      {versions.length === 0 ? (
-        <p>None yet. The first is kept when you next change this page while it is on the site.</p>
-      ) : (
-        <ul className="divide-y rounded-md border">
-          {versions.map(({ id, title, by, at }) => (
-            <li key={id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm">
-              <span>
-                <span className="font-medium">{title}</span>
-                <span className="block text-muted-foreground">
-                  On the site until <When at={at.toISOString()} />, when {by} changed it
-                </span>
-              </span>
-              <Link href={`/admin/pages/${page.id}/history/${id}`} className="underline underline-offset-4">
-                Look at it
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Versions rows={versions} under={`/admin/pages/${page.id}/history`} none="None yet. The first is kept when you next change this page while it is on the site." />
       <p>
         <Link href={`/admin/pages/${page.id}`} className="text-sm underline underline-offset-4">
           Back to the editor

@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import type { Content } from '@/blocks/spec'
-import type { SiteLink } from '@/site/look-options'
+import type { Look, SiteLink } from '@/site/look-options'
 import type { KeptDraft } from '@/site/waiting'
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -111,10 +111,37 @@ export const settings = pgTable(
     footerText: text('footer_text').notNull().default(''),
     footerLinks: jsonb('footer_links').$type<SiteLink[]>().notNull().default([]),
     css: text('css').notNull().default(''),
+    /** One more on every save, so a save over someone else's is refused. */
+    version: integer('version').notNull().default(1),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check('settings_one_row', sql`${t.id} = 'site'`)],
 )
+
+/** Changes to the settings that no visitor sees until they are put live: one row, or none. */
+export const lookWaiting = pgTable(
+  'look_waiting',
+  {
+    id: text('id').primaryKey().default('site'),
+    look: jsonb('look').$type<Look>().notNull(),
+    /** The name of who saved them last. */
+    by: text('by').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('look_waiting_one_row', sql`${t.id} = 'site'`)],
+)
+
+/** What the settings were before a save changed them: the newest few, to bring back. */
+export const lookVersions = pgTable('look_versions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The settings' version number then. */
+  version: integer('version').notNull(),
+  look: jsonb('look').$type<Look>().notNull(),
+  /** The name of who replaced them. */
+  by: text('by').notNull(),
+  /** When they were replaced. */
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+})
 
 /**
  * When something last ran: the schedule's drain (src/site/schedule.ts) keeps

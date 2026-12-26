@@ -4,6 +4,7 @@ import { notFound } from '@rsc-kit/core/not-found'
 import { BringBack } from '@/admin/page-actions'
 import { Previewed } from '@/admin/previewed'
 import { When } from '@/admin/when'
+import { bringBack } from '@/server/editor'
 import { pageById } from '@/site/pages'
 import { earlierVersion } from '@/site/waiting'
 
@@ -33,7 +34,7 @@ async function Loaded({ params }: Props) {
           <Link href={`/admin/pages/${id}/history`} className="underline underline-offset-4">
             All versions
           </Link>
-          <BringBack id={id} version={page.version} earlier={version} />
+          <BringBack bringBack={bringBack} seen={{ id, version: page.version, earlier: version }} />
         </>
       }
     />

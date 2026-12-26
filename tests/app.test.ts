@@ -1,7 +1,7 @@
 // The whole app as it is deployed, without a port or a browser, against a
 // real Postgres: TEST_DATABASE_URL, or site_test on localhost
 // (createdb site_test). Its tables are dropped first.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { join as path } from 'node:path'
 import { SQL } from 'bun'
 import type { ReactElement } from 'react'
@@ -16,12 +16,13 @@ import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
 import { deleteImage } from '../src/site/images'
 import { pageMetadata } from '../src/site/metadata'
-import { DEFAULTS, safeCss, saveSettings, siteSettings, themeCss, type Look } from '../src/site/settings'
+import { DEFAULTS, lookNow, safeCss, saveSettings, siteSettings, themeCss, VERSIONS_KEPT, type Look } from '../src/site/settings'
 import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { copyPage, createPage, deletePage, savePage, slugRefusal, statusOf } from '../src/site/pages'
 import { runSchedule } from '../src/site/schedule'
-import { bringBack, discardWaiting, earlierVersion, earlierVersions, keepForLater, putLive, VERSIONS_KEPT, waitingFor } from '../src/site/waiting'
+import { bringBack, discardWaiting, earlierVersion, earlierVersions, keepForLater, putLive, waitingFor } from '../src/site/waiting'
+import { bringLookBack, discardLook, earlierLook, earlierLooks, keepLookForLater, putLookLive, waitingLook } from '../src/site/waiting-look'
 import { join } from '../src/site/signups'
 import { versions } from '../src/versions'
 import { homeportUser, strangerUser } from './homeport-user'
@@ -64,6 +65,8 @@ const at = (ms: number) => new Date(Date.now() + ms)
 
 const owner = { id: 'u-1', name: 'Ada', email: 'ada@example.com', roles: ['owner'] }
 const member = { ...owner, id: 'u-2', roles: ['member'] }
+/** Saves the settings as someone who just opened them. */
+const setLook = async (typed: Look, by: typeof owner) => saveSettings((await lookNow()).version, typed, by)
 async function made(slug: string, heading: string, published = true) {
   const result = await createPage(draft(slug, heading, published))
   if (!('page' in result)) throw new Error(result.refused)
@@ -577,21 +580,21 @@ describe('site settings', () => {
   })
 
   test('only the owner may change the custom CSS; anyone on the team the rest', async () => {
-    expect(await saveSettings(look({ css: 'body{color:red}' }), member)).toMatchObject({ refused: expect.stringContaining('owner'), field: 'css' })
-    expect(await saveSettings(look({ accent: '#0d9488' }), member)).toMatchObject({ saved: { accent: '#0d9488', css: '' } })
-    expect(await saveSettings(look({ accent: '#0d9488', css: 'body{color:red}' }), owner)).toMatchObject({ saved: { css: 'body{color:red}' } })
+    expect(await setLook(look({ css: 'body{color:red}' }), member)).toMatchObject({ refused: expect.stringContaining('owner'), field: 'css' })
+    expect(await setLook(look({ accent: '#0d9488' }), member)).toMatchObject({ saved: { accent: '#0d9488', css: '' } })
+    expect(await setLook(look({ accent: '#0d9488', css: 'body{color:red}' }), owner)).toMatchObject({ saved: { css: 'body{color:red}' } })
     // a member saving the rest keeps the owner's CSS as it is
-    expect(await saveSettings(look({ accent: '#2563eb', css: 'body{color:red}' }), member)).toMatchObject({ saved: { accent: '#2563eb' } })
+    expect(await setLook(look({ accent: '#2563eb', css: 'body{color:red}' }), member)).toMatchObject({ saved: { accent: '#2563eb' } })
   })
 
   test('refuses an image that is not a full https address, and a colour that is not one', async () => {
-    expect(await saveSettings(look({ shareImage: '/card.png' }), owner)).toMatchObject({ field: 'shareImage' })
-    expect(await saveSettings(look({ logo: 'javascript:alert(1)' }), owner)).toMatchObject({ field: 'logo' })
-    expect(await saveSettings(look({ accent: 'red;}body{display:none' }), owner)).toMatchObject({ field: 'accent' })
+    expect(await setLook(look({ shareImage: '/card.png' }), owner)).toMatchObject({ field: 'shareImage' })
+    expect(await setLook(look({ logo: 'javascript:alert(1)' }), owner)).toMatchObject({ field: 'logo' })
+    expect(await setLook(look({ accent: 'red;}body{display:none' }), owner)).toMatchObject({ field: 'accent' })
   })
 
   test('a save is on every page at once: theme and custom CSS in <head>, after the stylesheet', async () => {
-    await saveSettings(
+    await setLook(
       look({
         name: 'Acme',
         accent: '#0d9488',
@@ -671,7 +674,7 @@ describe('site settings', () => {
 
   test("a page's own CSS is on that page only, after the site's, and cannot leave its style tag", async () => {
     const before = await siteSettings()
-    await saveSettings({ ...before, css: '.site-wide{color:blue}' }, owner)
+    await setLook({ ...before, css: '.site-wide{color:blue}' }, owner)
     const page = await made('styled', 'Styled')
     expect(await savePage(page.id, page.version, { ...draft('styled', 'Styled'), css: '.site-hero{color:red}</style><script>x</script>' }, owner)).toMatchObject({
       page: { css: '.site-hero{color:red}</style><script>x</script>' },
@@ -682,7 +685,7 @@ describe('site settings', () => {
     // last, so it wins over the site's
     expect(html.indexOf('.site-hero{color:red}')).toBeGreaterThan(html.indexOf('.site-wide{color:blue}'))
     expect(await (await app.fetch('/')).text()).not.toContain('.site-hero{color:red}')
-    await saveSettings(before, owner)
+    await setLook(before, owner)
   })
 
   test("only the owner changes a page's CSS; a member still saves the rest", async () => {
@@ -721,7 +724,7 @@ describe('site settings', () => {
     const [{ id: cardId }] = await db`insert into images (url, name) values (${card}, 'launch.png') returning id`
     await expect(deleteImage(logoId)).rejects.toThrow('The site settings use this image')
     await expect(deleteImage(cardId)).rejects.toThrow('“Launch” shows this image')
-    await saveSettings(DEFAULTS, owner)
+    await setLook(DEFAULTS, owner)
     await deleteImage(logoId)
     expect(await db`select 1 from images where id = ${logoId}`).toHaveLength(0)
   })
@@ -734,12 +737,12 @@ describe('the menu and footer', () => {
   const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([, to, label]) => [label, to])
   const settingsVersion = async () => Number((await db`select version from rsc_versions where name like '%settings'`)[0]?.version ?? 0)
   // it frames every page: leave none for the tests after
-  afterAll(async () => void (await saveSettings(DEFAULTS, owner)))
+  afterAll(async () => void (await setLook(DEFAULTS, owner)))
 
   test('without either, a page is drawn exactly as before', async () => {
-    await saveSettings(DEFAULTS, owner)
+    await setLook(DEFAULTS, owner)
     expect(await app.markup('/')).toMatch(/<main class="site min-h-dvh pb-20" data-scheme="system"><div class="site-hero">/)
-    await saveSettings(look({ logo: 'https://files.example/uploads/logo.png', name: 'Acme' }), owner)
+    await setLook(look({ logo: 'https://files.example/uploads/logo.png', name: 'Acme' }), owner)
     expect(await app.markup('/')).toContain(
       '<header class="site-header mx-auto flex w-full max-w-3xl px-5 pt-8"><a href="/" class="site-logo-link"><img src="https://files.example/uploads/logo.png" alt="Acme" class="site-logo h-9 w-auto"/></a></header><div class="site-hero">',
     )
@@ -748,7 +751,7 @@ describe('the menu and footer', () => {
 
   test('are on every page, the blog too: pages by where they are, addresses as typed', async () => {
     const page = await made('menu/services', 'Services')
-    await saveSettings(
+    await setLook(
       look({ menu: [link('What we do', page.id), link('Blog', '/blog'), link('Shop', 'shop.example/sale')], footerText: '© Acme\n1 Main St', footerLinks: [link('Email us', 'mailto:a@acme.example')] }),
       owner,
     )
@@ -774,7 +777,7 @@ describe('the menu and footer', () => {
   test('a page that moves takes its link along; one no longer shown leaves the menu', async () => {
     const page = await made('menu/before', 'Moving')
     const other = await made('menu/unrelated', 'Unrelated')
-    await saveSettings(look({ menu: [link('Moving', page.id)] }), owner)
+    await setLook(look({ menu: [link('Moving', page.id)] }), owner)
     const menu = async () => links(part(await app.markup('/'), 'nav'))
     expect(await menu()).toEqual([['Moving', '/menu/before']])
 
@@ -801,7 +804,7 @@ describe('the menu and footer', () => {
   test('a page joins the menu of every page on its date', async () => {
     const soon = await createPage({ ...draft('menu/soon', 'Soon'), publishAt: at(1_500) })
     if (!('page' in soon)) throw new Error(soon.refused)
-    await saveSettings(look({ footerLinks: [link('Soon', soon.page.id)] }), owner)
+    await setLook(look({ footerLinks: [link('Soon', soon.page.id)] }), owner)
     expect(await app.markup('/')).not.toContain('/menu/soon')
     await runSchedule({ log: () => {} })
     const version = await settingsVersion()
@@ -812,7 +815,7 @@ describe('the menu and footer', () => {
   })
 
   test('refuses a link a browser would run, one without words, and a ninth', async () => {
-    const refused = async (changes: Partial<Look>) => (await saveSettings(look(changes), owner)) as { field?: string }
+    const refused = async (changes: Partial<Look>) => (await setLook(look(changes), owner)) as { field?: string }
     expect(await refused({ menu: [link('Ok', '/a'), link('Bad', 'javascript:alert(1)')] })).toMatchObject({ field: 'menu.1.to' })
     expect(await refused({ footerLinks: [link('', '/a')] })).toMatchObject({ field: 'footerLinks.0.label' })
     expect(await refused({ menu: Array.from({ length: 9 }, () => link('A', '/a')) })).toMatchObject({ field: 'menu' })
@@ -1034,6 +1037,117 @@ describe('earlier versions', () => {
     await keepForLater(page.id, 2, draft('gone', 'Three'), owner)
     await deletePage(page.id)
     expect(await db`select 1 from page_versions where page_id = ${page.id} union all select 1 from waiting where page_id = ${page.id}`).toHaveLength(0)
+  })
+})
+
+describe('site settings that wait, and earlier ones', () => {
+  const look = (changes: Partial<Look> = {}): Look => ({ ...DEFAULTS, ...changes })
+  const stale = { refused: expect.stringContaining('saved somewhere else') }
+  const at = async () => (await lookNow()).version
+  // each starts from the template's look with nothing waiting and nothing kept
+  beforeEach(async () => {
+    await setLook(DEFAULTS, owner)
+    await db`delete from look_versions`
+  })
+  afterAll(async () => void (await setLook(DEFAULTS, owner)))
+
+  test('are not on the site until put live, and then are gone from waiting', async () => {
+    const from = await at()
+    expect(await keepLookForLater(from, look({ accent: '#0D9488' }), member)).toMatchObject({ saved: { accent: '#0d9488' }, version: from + 1 })
+    expect(await siteSettings()).toEqual(DEFAULTS)
+    expect(await (await app.fetch('/')).text()).not.toContain('#0d9488')
+    expect(await waitingLook()).toMatchObject({ by: 'Ada', look: { accent: '#0d9488' } })
+    expect(await earlierLooks()).toEqual([])
+
+    expect(await putLookLive(from + 1, member)).toMatchObject({ version: from + 2 })
+    expect(await (await app.fetch('/')).text()).toContain('--primary:#0d9488')
+    expect(await waitingLook()).toBeNull()
+    expect(await putLookLive(from + 2, member)).toMatchObject({ refused: expect.stringContaining('Nothing is waiting') })
+  })
+
+  test('nobody writes over, drops or puts live what they have not seen', async () => {
+    const from = await at()
+    await keepLookForLater(from, look({ name: 'Second' }), owner)
+    expect(await saveSettings(from, look({ name: 'Old tab' }), owner)).toMatchObject(stale)
+    expect(await keepLookForLater(from, look({ name: 'Old tab' }), owner)).toMatchObject(stale)
+    await keepLookForLater(from + 1, look({ name: 'Third' }), owner)
+    expect(await putLookLive(from + 1, owner)).toMatchObject(stale)
+    expect(await discardLook(from + 1)).toMatchObject(stale)
+    expect(await waitingLook()).toMatchObject({ look: { name: 'Third' } })
+    expect(await discardLook(from + 2)).toEqual({ version: from + 3 })
+    expect(await waitingLook()).toBeNull()
+    expect(await siteSettings()).toEqual(DEFAULTS)
+  })
+
+  test('a site that never saved its settings can keep some for later', async () => {
+    await db`delete from settings`
+    expect(await keepLookForLater(1, look({ name: 'First' }), owner)).toMatchObject({ version: 2 })
+    expect((await lookNow()).look).toEqual(DEFAULTS)
+  })
+
+  test('the custom CSS is still the owner’s: a member keeps what the owner wrote, and can’t put it live', async () => {
+    const from = await at()
+    const mine = look({ css: 'body{color:red}' })
+    expect(await keepLookForLater(from, mine, member)).toMatchObject({ field: 'css' })
+    await keepLookForLater(from, mine, owner)
+    expect(await keepLookForLater(from + 1, { ...mine, name: 'Acme' }, member)).toMatchObject({ saved: { name: 'Acme', css: mine.css } })
+    expect(await putLookLive(from + 2, member)).toMatchObject({ field: 'css' })
+    expect(await putLookLive(from + 2, owner)).toMatchObject({ saved: { css: mine.css } })
+  })
+
+  test('an image they use is not deleted, and what the schema refuses is not kept', async () => {
+    const url = 'https://images.example/uploads/waiting-logo'
+    const [{ id }] = await db`insert into images (url, name) values (${url}, 'logo.webp') returning id`
+    const from = await at()
+    expect(await keepLookForLater(from, look({ logo: 'javascript:alert(1)' }), owner)).toMatchObject({ field: 'logo' })
+    await keepLookForLater(from, look({ logo: url }), owner)
+    await expect(deleteImage(id)).rejects.toThrow('The site settings use this image')
+    await discardLook(from + 1)
+    await deleteImage(id)
+    expect(await db`select 1 from images where id = ${id}`).toHaveLength(0)
+  })
+
+  test('what they were is kept each time they change; one comes back, unless changes wait', async () => {
+    await setLook(look({ name: 'One' }), owner)
+    await setLook(look({ name: 'Two' }), { ...owner, name: 'Grace' })
+    // a save that changes nothing leaves nothing to go back to
+    await setLook(look({ name: 'Two' }), owner)
+    const [newest, template] = await earlierLooks()
+    expect([newest.by, template.by]).toEqual(['Grace', 'Ada'])
+    expect(await earlierLook(newest.id)).toMatchObject({ look: { name: 'One' } })
+    expect(await earlierLook('junk')).toBeNull()
+
+    const from = await at()
+    await keepLookForLater(from, look({ name: 'Waits' }), owner)
+    expect(await bringLookBack(from + 1, newest.id, owner)).toMatchObject({ refused: expect.stringContaining('waiting') })
+    await discardLook(from + 1)
+    expect(await bringLookBack(from + 2, newest.id, owner)).toMatchObject({ saved: { name: 'One' } })
+    expect(await siteSettings()).toMatchObject({ name: 'One' })
+
+    for (let n = 0; n < VERSIONS_KEPT + 2; n++) await setLook(look({ name: `v${n}` }), owner)
+    expect(await earlierLooks()).toHaveLength(VERSIONS_KEPT)
+  })
+
+  test('the settings page opens what waits; the preview shows it on any page, to the team alone', async () => {
+    const get = async (to: string) => (await app.fetch(to, { headers: signedIn() })).text()
+    expect(await get('/admin/settings/preview')).not.toContain('Put live')
+    await keepLookForLater(await at(), look({ footerText: 'Waiting footer', accent: '#0d9488' }), owner)
+
+    expect((await app.fetch('/admin/settings/preview', { redirect: 'manual' })).status).toBe(401)
+    const html = await get('/admin/settings/preview')
+    expect(html).toContain('Waiting footer')
+    expect(html).toContain('--primary:#0d9488')
+    expect(html).toContain('Put live')
+    const page = await made('look-at-me', 'Look at me')
+    expect(await get(`/admin/settings/preview?page=${page.id}`)).toContain('Waiting footer')
+    expect(await get('/admin/settings')).toContain('not on the site yet')
+
+    await putLookLive(await at(), owner)
+    const [{ id }] = await earlierLooks()
+    expect(await get('/admin/settings/history')).toContain(id)
+    const old = await get(`/admin/settings/history/${id}`)
+    expect(old).toContain('Bring it back')
+    expect(old).not.toContain('Waiting footer')
   })
 })
 
