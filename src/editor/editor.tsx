@@ -2,7 +2,7 @@
 
 import '@puckeditor/core/no-external.css'
 import { Button, createUsePuck, Puck, type Config, type Data, type Field } from '@puckeditor/core'
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import Link from '@rsc-kit/core/Link'
 import { toEdit, type BlockSpec, type Content, type FieldSpec } from '@/blocks/spec'
 import { discardWaiting, keepForLater, savePage } from '@/server/editor'
@@ -290,15 +290,20 @@ const overrides = { headerActions: Actions, iframe: Canvas }
 // Text with formatting reaches a block as the text it is: the server draws it.
 const fieldTransforms = { richtext: ({ value }: { value: unknown }) => value }
 
-const never = () => () => {}
-
 /**
  * The editor is drawn in the browser alone: it starts from what this browser
- * kept of the page (draft.ts), which the server can't know.
+ * kept of the page (draft.ts), which the server can't know. Nor is it kept
+ * while the router keeps its page hidden for going back: Puck can't be shown
+ * again after that, and the page may have changed. It opens again instead.
  */
 export function Editor(props: Props) {
-  const inBrowser = useSyncExternalStore(never, () => true, () => false)
-  return inBrowser ? <Editing {...props} /> : <p className="grid h-full place-items-center text-muted-foreground">Opening the editor…</p>
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- an effect is the only word React gives of being hidden and shown
+    setShown(true)
+    return () => setShown(false)
+  }, [])
+  return shown ? <Editing {...props} /> : <p className="grid h-full place-items-center text-muted-foreground">Opening the editor…</p>
 }
 
 /** The page, or the draft this browser kept for it: what Puck starts from. */

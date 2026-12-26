@@ -1,39 +1,61 @@
 'use client'
 
+import { visit } from '@rsc-kit/core/router'
 import { useAction } from '@rsc-kit/core/useAction'
-import { bringBack, discardWaiting, putLive } from '@/server/editor'
+import type { ActionResult } from '@rsc-kit/core/action'
 
 const quiet = 'rounded-md border px-3 py-1.5 disabled:opacity-60'
 const main = 'rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-60'
 
+/** An action that says why not, or sends the visitor on. `Seen` names what is on screen: changed since, it is refused. */
+type Step<Seen> = (seen: Seen) => Promise<ActionResult<{ refused: string } | undefined>>
+
+function useStep<Seen>(step: Step<Seen>) {
+  const { execute, isPending, result } = useAction(step)
+  return { execute, isPending, said: result?.data?.refused ?? result?.serverError }
+}
+
 const Said = ({ text }: { text?: string }) => (text ? <span role="alert" className="text-destructive">{text}</span> : null)
 
-/** What to do with changes that wait. `version` is the one on screen: changed since, they are not put live. */
-export function WaitingActions({ id, version }: { id: string; version: number }) {
-  const live = useAction(putLive)
-  const drop = useAction(discardWaiting)
+/** What to do with changes that wait, a page's or the site settings'. */
+export function WaitingActions<Seen>({ putLive, discard, seen }: { putLive: Step<Seen>; discard: Step<Seen>; seen: Seen }) {
+  const live = useStep(putLive)
+  const drop = useStep(discard)
   const busy = live.isPending || drop.isPending
   return (
     <>
-      <Said text={live.result?.data?.refused ?? live.result?.serverError ?? drop.result?.data?.refused ?? drop.result?.serverError} />
-      <button type="button" disabled={busy} onClick={() => drop.execute({ id, version })} className={quiet}>
+      <Said text={live.said ?? drop.said} />
+      <button type="button" disabled={busy} onClick={() => drop.execute(seen)} className={quiet}>
         Discard
       </button>
-      <button type="button" disabled={busy} onClick={() => live.execute({ id, version })} className={main}>
+      <button type="button" disabled={busy} onClick={() => live.execute(seen)} className={main}>
         Put live
       </button>
     </>
   )
 }
 
-export function BringBack({ id, version, earlier }: { id: string; version: number; earlier: string }) {
-  const { execute, isPending, result } = useAction(bringBack)
+export function BringBack<Seen>({ bringBack, seen }: { bringBack: Step<Seen>; seen: Seen }) {
+  const { execute, isPending, said } = useStep(bringBack)
   return (
     <>
-      <Said text={result?.data?.refused ?? result?.serverError} />
-      <button type="button" disabled={isPending} onClick={() => execute({ id, version, earlier })} className={main}>
+      <Said text={said} />
+      <button type="button" disabled={isPending} onClick={() => execute(seen)} className={main}>
         Bring it back
       </button>
     </>
+  )
+}
+
+/** Which page a look is shown on. */
+export function PickPage({ pages, at }: { pages: { id: string; title: string }[]; at: string }) {
+  return (
+    <select aria-label="Page to look at" value={at} onChange={(event) => void visit(`/${location.pathname.slice(1)}?page=${event.target.value}`, { replace: true })} className="max-w-48 rounded-md border bg-transparent px-2 py-1.5">
+      {pages.map(({ id, title }) => (
+        <option key={id} value={id}>
+          {title}
+        </option>
+      ))}
+    </select>
   )
 }

@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react'
-import type { Draft } from '@/site/pages'
 import { DrawnPage } from '@/site/drawn-page'
-import { siteCss, siteSettings } from '@/site/settings'
+import type { Page } from '@/db/schema'
+import { siteCss, siteSettings, type Look } from '@/site/settings'
 
 /**
- * A page as it would be on the site, under a bar that says what it is. The
+ * A page as it would be on the site, in the site's look or the one given,
+ * under a bar that says what it is. The
  * site's styles are in the page here, not in <head>, so they leave with it
  * and never reach the rest of the admin.
  */
-export async function Previewed({ page, bar }: { page: Draft; bar: ReactNode }) {
-  const look = await siteSettings()
+export async function Previewed({ page, look: given, bar }: { page: Pick<Page, 'css' | 'content'>; look?: Look; bar: ReactNode }) {
+  const look = given ?? (await siteSettings())
   const css = siteCss(look)
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background">

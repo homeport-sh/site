@@ -10,9 +10,6 @@ import { cssRefusal, draftRefusal, gone, pageById, savePage, stale, type Draft, 
 // each says which version it started from. So nobody writes over what they
 // haven't seen, and nobody puts live what was changed after they looked.
 
-/** How many earlier versions of a page are kept. */
-export const VERSIONS_KEPT = 20
-
 /** A page's own fields as kept in JSON, its dates as text. */
 export type KeptDraft = Omit<Draft, 'publishAt' | 'unpublishAt'> & { publishAt: string | null; unpublishAt: string | null }
 

@@ -1,7 +1,7 @@
 import { and, eq, notExists, sql } from 'drizzle-orm'
 import { refuse } from '@rsc-kit/core/action'
 import { database } from '@/db'
-import { images, pages, settings, waiting } from '@/db/schema'
+import { images, lookWaiting, pages, settings, waiting } from '@/db/schema'
 import { bucket, hasBucket } from './storage'
 
 /**
@@ -11,8 +11,9 @@ import { bucket, hasBucket } from './storage'
  */
 const shows = sql`(position(${images.url} in ${pages.content}::text) > 0 or ${pages.shareImage} = ${images.url}
   or exists (select 1 from ${waiting} where ${waiting.pageId} = ${pages.id} and position(${images.url} in ${waiting.draft}::text) > 0))`
-/** The site's logo, favicon or share card. */
-const inSettings = sql`${images.url} in (${settings.logo}, ${settings.favicon}, ${settings.shareImage})`
+/** The site's logo, favicon or share card, or somewhere in changes to the settings that wait. */
+const inSettings = sql`(${images.url} in (${settings.logo}, ${settings.favicon}, ${settings.shareImage})
+  or exists (select 1 from ${lookWaiting} where position(${images.url} in ${lookWaiting.look}::text) > 0))`
 
 /** Deletes an image and its file, unless a page or the site's settings still use it, draft or not. */
 export async function deleteImage(id: string): Promise<void> {

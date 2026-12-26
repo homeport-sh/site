@@ -1,7 +1,8 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Form } from '@rsc-kit/core/form'
+import Link from '@rsc-kit/core/Link'
 import { ImageField } from '@/editor/image-field'
 import { saveSettings } from '@/server/settings'
 import { FONTS, RADII, SCHEMES, type Look } from '@/site/look-options'
@@ -36,13 +37,20 @@ function Choices({ name, options, start }: { name: string; options: Record<strin
 const labels = <T extends Record<string, { label: string }>>(o: T) => Object.fromEntries(Object.entries(o).map(([k, { label }]) => [k, label]))
 
 /** The site's settings: anyone on the team saves them, the custom CSS only the owner. */
-export function SettingsForm({ look, pages, owner, uploads }: { look: Look; pages: PageToLink[]; owner: boolean; uploads: boolean }) {
+export function SettingsForm({ look, version, waiting, pages, owner, uploads }: { look: Look; version: number; waiting: boolean; pages: PageToLink[]; owner: boolean; uploads: boolean }) {
+  // the version the next save starts from, whether what is shown waits, and
+  // the version the fields were filled from
+  const [now, setNow] = useState({ version, waiting, filled: version })
+  // discarded, put live or brought back on another page: fill them again
+  if (version > now.version) setNow({ version, waiting, filled: version })
   return (
     // Kept after a save, not reset: a reset puts back what the page loaded
     // with, so a save looked undone though the site had it.
     <Form
       action={saveSettings}
+      key={now.filled}
       resetOnSuccess={false}
+      onSuccess={({ data }) => data && setNow({ ...data, filled: now.filled })}
       defaultValues={{ logo: look.logo, favicon: look.favicon, shareImage: look.shareImage, accent: look.accent }}
       className="grid gap-8"
     >
@@ -133,11 +141,29 @@ export function SettingsForm({ look, pages, owner, uploads }: { look: Look; page
               </Setting>
             </section>
 
-            <div className="flex items-center gap-3">
-              <button type="submit" disabled={pending} className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60">
-                {pending ? 'Saving…' : 'Save'}
+            <input type="hidden" name="version" value={now.version} />
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" name="how" value="live" disabled={pending} className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60">
+                Put live
               </button>
-              {recentlySucceeded && <span role="status" className="text-sm text-muted-foreground">Saved, and on the site</span>}
+              <button type="submit" name="how" value="later" disabled={pending} className="h-9 rounded-md border px-4 text-sm font-medium disabled:opacity-60">
+                Save for later
+              </button>
+              {now.waiting && (
+                <Link href="/admin/settings/preview" className="text-sm underline underline-offset-4">
+                  Preview
+                </Link>
+              )}
+              <Link href="/admin/settings/history" className="text-sm underline underline-offset-4">
+                History
+              </Link>
+              {pending ? (
+                <span role="status" className="text-sm text-muted-foreground">Saving…</span>
+              ) : now.waiting ? (
+                <span role="status" className="text-sm text-muted-foreground">These changes are not on the site yet.</span>
+              ) : (
+                recentlySucceeded && <span role="status" className="text-sm text-muted-foreground">Saved, and on the site</span>
+              )}
               {formError && <span role="alert" className="text-sm text-destructive">{formError}</span>}
             </div>
           </>

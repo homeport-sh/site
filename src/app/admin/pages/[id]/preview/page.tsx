@@ -4,6 +4,7 @@ import { notFound } from '@rsc-kit/core/not-found'
 import { WaitingActions } from '@/admin/page-actions'
 import { Previewed } from '@/admin/previewed'
 import { When } from '@/admin/when'
+import { discardWaiting, putLive } from '@/server/editor'
 import { pageById } from '@/site/pages'
 import { waitingFor } from '@/site/waiting'
 
@@ -34,7 +35,7 @@ async function Loaded({ params }: Props) {
           <Link href={`/admin/pages/${page.id}`} className="underline underline-offset-4">
             Edit
           </Link>
-          <WaitingActions id={page.id} version={page.version} />
+          <WaitingActions putLive={putLive} discard={discardWaiting} seen={{ id: page.id, version: page.version }} />
         </>
       }
     />

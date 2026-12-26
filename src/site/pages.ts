@@ -7,7 +7,8 @@ import { database } from '@/db'
 import { pages, pageVersions, waiting, type Page } from '@/db/schema'
 import { settingsTag } from './links'
 import { kick } from './schedule'
-import { draftOf, toKeep, VERSIONS_KEPT } from './waiting'
+import { VERSIONS_KEPT } from './settings'
+import { draftOf, toKeep } from './waiting'
 
 /** The page served at /. */
 export const HOME = 'home'
