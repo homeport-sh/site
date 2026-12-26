@@ -29,7 +29,9 @@ export function claudeLink(name: string, address: string): string {
 }
 
 async function Ways() {
-  const [asked, look] = await Promise.all([headers(), siteSettings()])
+  // The request first: a new site is built before it has its tables.
+  const asked = await headers()
+  const look = await siteSettings()
   const address = new URL('/mcp', env.APP_URL ?? `https://${asked.get('host')}`).href
   return (
     <>
