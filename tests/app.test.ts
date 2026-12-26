@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { installVersionSource } from '@rsc-kit/core/changed'
 import { createTestApp } from '@rsc-kit/core/testing'
 import { blocks, check, specs } from '../src/blocks'
-import { drawingKey } from '../src/blocks/spec'
+import { drawingKey, toEdit } from '../src/blocks/spec'
 import { notices } from './preload'
 import { dropDraft, keepDraft, readDraft } from '../src/editor/draft'
 import { fitted } from '../src/editor/shrink'
@@ -337,6 +337,80 @@ describe('blocks', () => {
     expect(refuses('quotes', { items: [{ quote: 'x'.repeat(601), name: '', role: '' }] })).toEqual({ refused: 'Customer quotes' })
   })
 
+  describe('text with formatting', () => {
+    const body = (typed: string) => {
+      const checked = check([{ type: 'text', props: { id: 'a', heading: '', body: typed } }])
+      return 'content' in checked ? checked.content[0].props.body : checked
+    }
+    const refused = { refused: 'Text' }
+
+    test('keeps what a writer uses, and is drawn as that with no script', () => {
+      const kept =
+        '<h2>Fees</h2><p>We <strong>never</strong> <em>add</em> <u>any</u> <s>more</s>. <a href="/contact">Ask</a> or run <code>fees</code>.<br>Truly.</p>' +
+        '<ul><li><p>One</p><ol start="3"><li><p>Inside</p></li></ol></li></ul><blockquote><p>Said</p></blockquote><hr><pre><code>a\n  b</code></pre>' +
+        '<img src="https://files.example/uploads/cat" alt="A cat">' +
+        '<table><tbody><tr><th colspan="2"><p>Plan</p></th></tr><tr><td><p>Free</p></td><td><p>$0</p></td></tr></tbody></table>'
+      expect(body(kept)).toBe(kept)
+      const html = drawn('text', { heading: '', body: kept })
+      for (const part of ['<h2', '>Fees</h2>', '>never</strong>', 'href="/contact"', 'start="3"', '<blockquote', '<pre', 'a\n  b', 'src="https://files.example/uploads/cat"', 'alt="A cat"', 'loading="lazy"', 'colSpan="2"'.toLowerCase()])
+        expect(html.toLowerCase()).toContain(part.toLowerCase())
+      expect(html).not.toContain('<script')
+    })
+
+    test('text saved before formatting reads as it did: paragraphs, lines, and < as typed', () => {
+      expect(body('Hello\nthere\n\nif a < b & c')).toBe('<p>Hello<br>there</p><p>if a &lt; b &amp; c</p>')
+      expect(drawn('text', { heading: '', body: 'if a < b\n\nthen' })).toContain('if a &lt; b</p>')
+      expect(body('')).toBe('')
+    })
+
+    test('the editor opens such text as the HTML it writes, and the canvas finds what the page drew', () => {
+      const kinds = specs()
+      const [old, other] = toEdit(kinds, [{ type: 'text', props: { id: 'a', heading: 'x', body: 'One\n\nTwo' } }, { type: 'gone', props: { id: 'b' } }])
+      expect(old.props).toEqual({ id: 'a', heading: 'x', body: '<p>One</p><p>Two</p>' })
+      expect(other).toEqual({ type: 'gone', props: { id: 'b' } })
+      expect(toEdit(kinds, [old])).toEqual([old])
+    })
+
+    test('nothing a browser would run, or that would restyle the page, is kept', () => {
+      const bad = [
+        '<p>x<script>alert(1)</script></p>', '<p>x</p><style>*{display:none}</style>', '<p onclick="alert(1)">x</p>', '<p>x<img src="x" onerror="alert(1)"></p>',
+        '<p style="position:fixed" class="fixed" id="a">x</p>', '<p>x<iframe src="https://evil.example"></iframe></p>', '<p>x<svg onload="alert(1)"><title>t</title></svg></p>',
+        '<p>x<math><mtext><table><mglyph><style><img src onerror=alert(1)></style></mglyph></table></mtext></math></p>', '<p>x</p><!-- a --><noscript><p title="</noscript><img src=x onerror=alert(1)>"></p></noscript>',
+        '<p><a href="javascript:alert(1)">x</a></p>', '<p><a href=" java\nscript:alert(1)">x</a></p>',
+      ]
+      for (const typed of bad) {
+        expect([typed, body(typed)]).toEqual([typed, '<p>x</p>'])
+        expect(drawn('text', { heading: '', body: typed })).not.toMatch(/script|onerror|onclick|alert|iframe|fixed/)
+      }
+    })
+
+    test('a page has one main heading, so the largest here is the next one down', () => {
+      expect(body('<h1>A</h1><h3>B</h3><h6>C</h6>')).toBe('<h2>A</h2><h3>B</h3><h4>C</h4>')
+    })
+
+    test('writing pasted from elsewhere becomes the same few parts', () => {
+      expect(body('<div class="a">\n<p>One\n two</p>\n\n<div>Three <b>four</b></div>\n</div>')).toBe('<p>One two</p><p>Three <strong>four</strong></p>')
+      // Google Docs puts everything in one <b>
+      expect(body('<div><b style="font-weight:normal"><p>One</p><p>Two</p></b></div>')).toBe('<p>One</p><p>Two</p>')
+      expect(body('<figure><img src="https://a.example/b.jpg" alt=""><figcaption>Us</figcaption></figure>')).toBe('<img src="https://a.example/b.jpg" alt=""><p>Us</p>')
+      expect(body('<p></p><p>  </p>')).toBe('')
+    })
+
+    test('cleaning what is already clean changes nothing', () => {
+      for (const typed of ['<p>a &amp;lt; "b" &nbsp; c</p>', '<pre>\n\nx</pre>', '<ul>\n<li>a<ul><li>b</li></ul></li>\nloose</ul>', '<p><button><p>in</p></button></p>', '<blockquote>a<p>b</p></blockquote>', '<table><tr><td>a</table>', '<p><a href="https://a.example/?b=1&amp;c=2">d</a></p>', '<li>alone</li>']) {
+        const once = body(typed) as string
+        expect([typed, body(once)]).toEqual([typed, once])
+      }
+    })
+
+    test('a picture is an address, never the picture itself, and one too long or too deep breaks nothing', () => {
+      expect(body('<p>a</p><img src="data:image/png;base64,iVBORw0KGgo=">')).toEqual(refused)
+      expect(body('<p>a</p><img alt="b" src=" DATA:image/png;base64,iVBORw0KGgo=">')).toEqual(refused)
+      expect(body(`<p>${'a'.repeat(100_001)}</p>`)).toEqual(refused)
+      expect(typeof body(`<p>${'<b>'.repeat(20_000)}x`)).toBe('string')
+    })
+  })
+
   test('a drawing is named by the data, whatever order it is in', () => {
     const spec = specs().text
     expect(drawingKey('text', spec, { body: 'b', heading: 'a', id: '1' })).toBe(drawingKey('text', spec, { id: '2', heading: 'a', body: 'b' }))
@@ -377,6 +451,18 @@ describe('images', () => {
     await deleteImage(id)
     expect(await db`select 1 from images where id = ${id}`).toHaveLength(0)
     // gone already: nothing to do
+    await deleteImage(id)
+  })
+
+  test('one in the middle of a text is in use too', async () => {
+    const url = 'https://images.example/uploads/dog'
+    const [{ id }] = await db`insert into images (url, name) values (${url}, 'dog.webp') returning id`
+    const checked = check([{ type: 'text', props: { id: 'text-1', heading: '', body: `<p>Our dog</p><img src="${url}" alt="">` } }])
+    if (!('content' in checked)) throw new Error(checked.refused)
+    const result = await createPage({ ...draft('dogs', 'Our dogs', false), content: checked.content })
+    if (!('page' in result)) throw new Error(result.refused)
+    await expect(deleteImage(id)).rejects.toThrow('“Our dogs” shows this image.')
+    await deletePage(result.page.id)
     await deleteImage(id)
   })
 })

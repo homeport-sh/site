@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import { notFound } from '@rsc-kit/core/not-found'
 import { currentUser } from '@/auth'
 import { Drawn, specs } from '@/blocks'
-import { drawingKey } from '@/blocks/spec'
+import { drawingKey, toEdit } from '@/blocks/spec'
 import { Editor } from '@/editor/editor'
 import { pageById } from '@/site/pages'
 import { safeCss, siteSettings, themeCss } from '@/site/settings'
@@ -31,11 +31,12 @@ async function Loaded({ params }: Props) {
   const [look, user] = await Promise.all([siteSettings(), currentUser()])
 
   const kinds = specs()
-  const drawn = [...page.content, ...Object.entries(kinds).map(([type, { start }]) => ({ type, props: start }))]
+  const content = toEdit(kinds, page.content)
+  const drawn = [...content, ...Object.entries(kinds).map(([type, { start }]) => ({ type, props: start }))]
     .filter(({ type }) => Object.hasOwn(kinds, type))
     .map(({ type, props }) => ({ key: drawingKey(type, kinds[type], props), ui: <Drawn type={type} props={props} /> }))
 
-  const { id, version, slug, title, description, shareImage, css, published, noindex, content } = page
+  const { id, version, slug, title, description, shareImage, css, published, noindex } = page
   const iso = (at: Date | null) => (at ? at.toISOString() : '')
   const preview = { css: [themeCss(look), safeCss(look.css)].filter(Boolean).join('\n'), scheme: look.scheme, logo: look.logo }
   return (
