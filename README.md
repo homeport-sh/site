@@ -58,12 +58,24 @@ owner's. homeport signs the person in and gives the AI app its key;
 The tools are in `src/mcp/server.ts`. They call what the editor calls, so a new
 block is there for the AI as soon as it is in `src/blocks/index.tsx`.
 
+### Deleted pages
+
+A deleted page leaves the site and frees its address at once. **Deleted
+pages** keeps it for 30 days with the changes that waited and its history;
+**Restore** puts it back as it was, or at another address if its own is taken.
+
 ### Adding a block
 
 Add it to `src/blocks/index.tsx`: a label, a schema for its data, the fields
 that edit it, what it starts as, and `draw`, a server component. It can be
 async and read the database. Nothing else changes: the editor, the site and
 the save all read that list.
+
+## Photos
+
+`/admin/photos` adds several at once, from the phone they are on: open it
+there and sign in. A JPEG or PNG is shrunk in the browser, which also removes
+where it was taken; each goes straight to the bucket and is then under Images.
 
 ## Site settings
 

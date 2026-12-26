@@ -10,9 +10,8 @@ import { env } from '@/env'
 import { layouts } from '@/site/layouts'
 import { css, FONTS, lookSchema, RADII, SCHEMES } from '@/site/look-options'
 import { addressOf, createPage, cssRefusal, gone, pageById, pagesToLink, statusOf, type Draft } from '@/site/pages'
-import { pictureFrom } from '@/site/picture-from'
 import { lookNow } from '@/site/settings'
-import { hasBucket, keepPicture, LARGEST } from '@/site/storage'
+import { copyPicture, hasBucket } from '@/site/storage'
 import { draftOf, keepForLater, waitingFor } from '@/site/waiting'
 import { keepLookForLater, waitingLook } from '@/site/waiting-look'
 
@@ -247,10 +246,9 @@ function site(user: Member, base: string): McpServer {
     },
     async ({ from, name }) => {
       if (!hasBucket()) return refused('This site has no storage for pictures. The person can add public storage on the app’s Storage tab in homeport.')
-      const found = await pictureFrom(from, LARGEST)
-      if ('refused' in found) return refused(found.refused)
-      const url = await keepPicture(found.bytes)
-      if (!url) return refused('That address is not a PNG, JPEG, WebP, GIF or AVIF picture.')
+      const copy = await copyPicture(from)
+      if ('refused' in copy) return refused(copy.refused)
+      const { url } = copy
       await database().insert(images).values({ url, name })
       return says({ address: url, name })
     },

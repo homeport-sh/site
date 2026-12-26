@@ -133,12 +133,12 @@ const datesRefusal = ({ publishAt, unpublishAt }: Draft) =>
   publishAt && unpublishAt && unpublishAt <= publishAt ? { refused: 'It has to stop showing after it starts.', field: 'unpublishAt' as const } : null
 
 /** homeport drains the schedule soon, rather than at its next look, when a page has a date. */
-async function scheduled(page: Page): Promise<void> {
+export async function scheduled(page: Page): Promise<void> {
   if (page.publishAt || page.unpublishAt) await kick()
 }
 
-const taken = (slug: string) => ({ refused: `Another page is already at ${addressOf(slug)}.`, field: 'slug' as const })
-const isUniqueViolation = (error: unknown): boolean =>
+export const taken = (slug: string) => ({ refused: `Another page is already at ${addressOf(slug)}.`, field: 'slug' as const })
+export const isUniqueViolation = (error: unknown): boolean =>
   error instanceof Error && ((error as { errno?: unknown }).errno === '23505' || isUniqueViolation(error.cause))
 
 /** Why a page can't be saved like this, whoever saves it, or null. */
@@ -214,9 +214,4 @@ export async function copyPage(id: string, to: { title: string; slug: string }):
   if (!from) return gone()
   const { description, shareImage, css, noindex, content } = from
   return createPage({ ...to, description, shareImage, css, noindex, content, published: false, publishAt: null, unpublishAt: null })
-}
-
-export async function deletePage(id: string): Promise<void> {
-  const [gone] = await database().delete(pages).where(eq(pages.id, id)).returning()
-  if (gone) await changed(...tagsOf(gone.slug), ...(await settingsTag([id])))
 }

@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm'
-import { FileText, Image as ImageIcon, Inbox, Mail, Palette, Sparkles } from 'lucide-react'
+import { Copy, FileText, Image as ImageIcon, Inbox, Mail, Palette, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import * as z from 'zod'
-import { fieldErrors } from '@rsc-kit/core/action'
+import { fieldErrors, refuse } from '@rsc-kit/core/action'
 import Link from '@rsc-kit/core/Link'
 import { redirect } from '@rsc-kit/core/redirect'
 import { defineResource } from '@rsc-kit/press'
@@ -9,11 +9,12 @@ import { definePanel } from '@rsc-kit/press/admin'
 import { shadcn } from '@rsc-kit/press/shadcn'
 import { currentUser, SIGN_OUT } from '@/auth'
 import { database } from '@/db'
-import { images, messages, pages, signups, waiting, type Image, type Message, type Page, type Signup } from '@/db/schema'
+import { deletedPages, images, messages, pages, signups, waiting, type DeletedPage, type Image, type Message, type Page, type Signup } from '@/db/schema'
 import { env } from '@/env'
+import { DAYS_KEPT, deletePage, restorable, restorePage } from '@/site/deleted'
 import { deleteImage } from '@/site/images'
 import { layouts, type Layout } from '@/site/layouts'
-import { addressOf, copyPage, createPage, deletePage, pageById, savePage, statusOf, type Saved } from '@/site/pages'
+import { addressOf, copyPage, createPage, pageById, savePage, statusOf, type Saved } from '@/site/pages'
 import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
 import { waitingFor } from '@/site/waiting'
 import { ImageUpload } from './image-upload'
@@ -51,7 +52,7 @@ const pagesResource = defineResource<ListedPage>()({
   form: z.object({
     title: z.string().trim().min(1).max(200),
     slug: z.string().trim().min(1).max(200),
-    layout: z.enum(layoutNames),
+    layout: z.enum(layoutNames).default('blank'),
   }),
   fields: {
     slug: { label: 'Address', description: 'Without the leading slash: about, or pricing/teams. home is the front page.' },
@@ -61,6 +62,7 @@ const pagesResource = defineResource<ListedPage>()({
   rowActions: [
     {
       name: 'duplicate',
+      icon: Copy,
       label: 'Duplicate',
       input: z.object({ title: z.string().trim().min(1).max(200), slug: z.string().trim().min(1).max(200) }),
       fields: { slug: { label: 'Address', description: 'Without the leading slash. The copy starts unpublished.' } },
@@ -73,6 +75,7 @@ const pagesResource = defineResource<ListedPage>()({
       },
     },
   ],
+  deleteConfirm: `Off the site now, and in Deleted pages for ${DAYS_KEPT} days if you want it back.`,
   source: {
     ...pageRows,
     async list(query) {
@@ -94,7 +97,54 @@ const pagesResource = defineResource<ListedPage>()({
       // its CSS as it is: renaming a page changes nothing else
       return saved(await savePage(id, page.version, { ...page, title, slug }, user))
     },
-    delete: (id) => deletePage(id),
+    delete: async (id) => {
+      const user = await currentUser()
+      if (!user) refuse('Sign in again to delete.')
+      await deletePage(id, user)
+    },
+  },
+})
+
+const { id, title, slug, by, createdAt } = deletedPages
+const deletedResource = defineResource<DeletedPage>()({
+  name: 'deleted',
+  label: 'Deleted pages',
+  singular: 'Deleted page',
+  key: 'id',
+  title: 'title',
+  icon: Trash2,
+  description: `Pages deleted in the last ${DAYS_KEPT} days. A restored one is as it was, with its earlier versions.`,
+  table: (col) => [
+    col.text('title').searchable().sortable(),
+    col.text('slug').label('Address').searchable().sortable().cell((_, row) => addressOf(row.slug)),
+    col.text('by').label('Deleted by').sortable(),
+    col.date('createdAt').label('Deleted').sortable(),
+  ],
+  form: z.object({ title: z.string() }),
+  can: { create: false, update: false },
+  rowActions: [
+    {
+      name: 'restore',
+      icon: Undo2,
+      label: 'Restore',
+      input: z.object({ slug: z.string().trim().min(1).max(200) }),
+      fields: { slug: { label: 'Address', description: 'Without the leading slash. Change it if another page is there now.' } },
+      describe: (row: DeletedPage) => `${row.title} comes back as it was. If visitors could see it, they can again.`,
+      values: (row: DeletedPage) => ({ slug: row.slug }),
+      run: async (row: DeletedPage, _context, input: { slug: string }) => {
+        const back = await restorePage(row.id, input.slug)
+        if ('refused' in back) return fieldErrors({ slug: back.refused })
+        return `Restored to ${addressOf(back.page.slug)}.`
+      },
+    },
+  ],
+  source: {
+    ...rows<DeletedPage>(deletedPages, { columns: { id, title, slug, by, createdAt }, only: restorable }),
+    create: () => Promise.reject(new Error('a page is here once it is deleted')),
+    update: () => Promise.reject(new Error('a deleted page is not edited')),
+    delete: async (gone) => {
+      await database().delete(deletedPages).where(eq(id, gone))
+    },
   },
 })
 
@@ -171,7 +221,7 @@ const imagesResource = defineResource<Image>()({
 export const panel = definePanel({
   path: '/admin',
   title: env.SITE_TITLE ?? 'Site',
-  resources: [pagesResource, signupsResource, messagesResource, imagesResource],
+  resources: [pagesResource, signupsResource, messagesResource, imagesResource, deletedResource],
   // src/app/admin/settings and src/app/admin/connect
   nav: [
     { label: 'Site settings', href: 'settings', icon: Palette },
