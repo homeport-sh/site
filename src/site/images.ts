@@ -1,11 +1,16 @@
 import { and, eq, notExists, sql } from 'drizzle-orm'
 import { refuse } from '@rsc-kit/core/action'
 import { database } from '@/db'
-import { images, pages, settings } from '@/db/schema'
+import { images, pages, settings, waiting } from '@/db/schema'
 import { bucket, hasBucket } from './storage'
 
-/** A page that shows the image: its address is somewhere in the page's blocks, or it is its share card. */
-const shows = sql`(position(${images.url} in ${pages.content}::text) > 0 or ${pages.shareImage} = ${images.url})`
+/**
+ * A page that shows the image: its address is somewhere in the page's blocks
+ * or in changes to it that wait, or it is its share card. Earlier versions
+ * don't hold on to it: one brought back shows a gap there.
+ */
+const shows = sql`(position(${images.url} in ${pages.content}::text) > 0 or ${pages.shareImage} = ${images.url}
+  or exists (select 1 from ${waiting} where ${waiting.pageId} = ${pages.id} and position(${images.url} in ${waiting.draft}::text) > 0))`
 /** The site's logo, favicon or share card. */
 const inSettings = sql`${images.url} in (${settings.logo}, ${settings.favicon}, ${settings.shareImage})`
 

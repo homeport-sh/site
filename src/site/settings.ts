@@ -92,6 +92,9 @@ export function themeCss(look: Look): string {
   return vars.length ? `html:root{${vars.join(';')}}` : ''
 }
 
+/** The theme and the owner's CSS as one sheet, for the editor's canvas and the previews. */
+export const siteCss = (look: Look) => [themeCss(look), safeCss(look.css)].filter(Boolean).join('\n')
+
 /**
  * The owner's CSS, made safe to put in a <style>: a `<` is the only way out
  * of one (`</style>`), and CSS has no use for it outside a string - where

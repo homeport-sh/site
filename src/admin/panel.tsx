@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { FileText, Image as ImageIcon, Inbox, Mail, Palette } from 'lucide-react'
 import * as z from 'zod'
 import { fieldErrors } from '@rsc-kit/core/action'
@@ -9,12 +9,13 @@ import { definePanel } from '@rsc-kit/press/admin'
 import { shadcn } from '@rsc-kit/press/shadcn'
 import { currentUser, SIGN_OUT } from '@/auth'
 import { database } from '@/db'
-import { images, messages, pages, signups, type Image, type Message, type Page, type Signup } from '@/db/schema'
+import { images, messages, pages, signups, waiting, type Image, type Message, type Page, type Signup } from '@/db/schema'
 import { env } from '@/env'
 import { deleteImage } from '@/site/images'
 import { layouts, type Layout } from '@/site/layouts'
 import { addressOf, copyPage, createPage, deletePage, pageById, savePage, statusOf, type Saved } from '@/site/pages'
 import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
+import { waitingFor } from '@/site/waiting'
 import { ImageUpload } from './image-upload'
 import { rows } from './rows'
 
@@ -29,7 +30,10 @@ const layoutNames: [Layout, ...Layout[]] = ['blank', ...(Object.keys(layouts) as
 
 // A new page is named and given a layout here; its edit page is the visual
 // editor (src/app/admin/pages/[id]/page.tsx), which wins over the panel's.
-const pagesResource = defineResource<Page>()({
+type ListedPage = Page & { waiting?: boolean }
+const pageRows = rows<ListedPage>(pages)
+
+const pagesResource = defineResource<ListedPage>()({
   name: 'pages',
   key: 'id',
   title: 'title',
@@ -41,7 +45,7 @@ const pagesResource = defineResource<Page>()({
       .sortable()
       .cell((_, row) => <Link href={editorOf(row)} className="underline-offset-4 hover:underline">{row.title}</Link>),
     col.text('slug').label('Address').searchable().sortable().cell((_, row) => addressOf(row.slug)),
-    col.text('published').label('Status').sortable().cell((_, row) => statusOf(row)),
+    col.text('published').label('Status').sortable().cell((_, row) => `${statusOf(row)}${row.waiting ? ', changes waiting' : ''}`),
     col.date('updatedAt').label('Last saved').sortable(),
   ],
   form: z.object({
@@ -70,7 +74,14 @@ const pagesResource = defineResource<Page>()({
     },
   ],
   source: {
-    ...rows<Page>(pages),
+    ...pageRows,
+    async list(query) {
+      const listed = await pageRows.list(query)
+      if (listed.rows.length === 0) return listed
+      const held = await database().select({ id: waiting.pageId }).from(waiting).where(inArray(waiting.pageId, listed.rows.map(({ id }) => id)))
+      const ids = new Set(held.map(({ id }) => id))
+      return { ...listed, rows: listed.rows.map((page) => ({ ...page, waiting: ids.has(page.id) })) }
+    },
     // Straight into the editor: a page that was only named is not finished.
     create: async ({ title, slug, layout }) =>
       redirect(editorOf(saved(await createPage({ title, slug, description: '', shareImage: '', css: '', published: false, content: layouts[layout].content(title) })))),
@@ -78,6 +89,8 @@ const pagesResource = defineResource<Page>()({
       const [page, user] = await Promise.all([pageById(id), currentUser()])
       if (!user) return fieldErrors({ title: 'Sign in again to save.' })
       if (!page) return fieldErrors({ title: 'This page was deleted.' })
+      // a save here would drop them unseen
+      if (await waitingFor(id)) return fieldErrors({ title: 'This page has changes waiting. Rename it in the editor.' })
       // its CSS as it is: renaming a page changes nothing else
       return saved(await savePage(id, page.version, { ...page, title, slug }, user))
     },

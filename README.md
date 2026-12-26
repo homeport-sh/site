@@ -30,6 +30,18 @@ still there. What runs in the browser is [Puck](https://puckeditor.com)'s
 dragging and side panels. No block's code is sent to a browser, in the editor
 or on the site.
 
+### Changes that wait, and earlier versions
+
+A page that is on the site has two ways to save. **Put live** shows visitors
+the change at once. **Save for later** keeps it beside the page: visitors see
+the page as it was, the list says "changes waiting", and **Preview** shows it
+to the team, with **Put live** and **Discard**.
+
+Each time what visitors see changes, the page as it was is kept: the last 20,
+under **History** in the editor. Look at one and bring it back; its address
+and who can see it stay as they are now. An image deleted since is missing
+from it.
+
 ### Adding a block
 
 Add it to `src/blocks/index.tsx`: a label, a schema for its data, the fields
