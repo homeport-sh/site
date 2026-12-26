@@ -5,8 +5,9 @@ import { Drawn, specs } from '@/blocks'
 import { drawingKey, toEdit } from '@/blocks/spec'
 import { Editor } from '@/editor/editor'
 import { pageById } from '@/site/pages'
-import { safeCss, siteSettings, themeCss } from '@/site/settings'
+import { siteCss, siteSettings } from '@/site/settings'
 import { hasBucket } from '@/site/storage'
+import { draftOf, waitingFor } from '@/site/waiting'
 
 type Props = { params: Promise<{ id: string }> }
 
@@ -28,20 +29,25 @@ export default function EditPage({ params }: Props) {
 async function Loaded({ params }: Props) {
   const page = await pageById((await params).id)
   if (!page) notFound()
-  const [look, user] = await Promise.all([siteSettings(), currentUser()])
+  // after the page: a save in between is then refused, not written over
+  const [held, look, user] = await Promise.all([waitingFor(page.id), siteSettings(), currentUser()])
+  // what waits is what is worked on; visitors still see the page
+  const draft = { ...draftOf(page), ...held?.draft }
 
   const kinds = specs()
-  const content = toEdit(kinds, page.content)
+  const content = toEdit(kinds, draft.content)
   const drawn = [...content, ...Object.entries(kinds).map(([type, { start }]) => ({ type, props: start }))]
     .filter(({ type }) => Object.hasOwn(kinds, type))
     .map(({ type, props }) => ({ key: drawingKey(type, kinds[type], props), ui: <Drawn type={type} props={props} /> }))
 
-  const { id, version, slug, title, description, shareImage, css, published, noindex } = page
+  const { publishAt, unpublishAt, ...rest } = draft
   const iso = (at: Date | null) => (at ? at.toISOString() : '')
-  const preview = { css: [themeCss(look), safeCss(look.css)].filter(Boolean).join('\n'), scheme: look.scheme, logo: look.logo }
+  const preview = { css: siteCss(look), scheme: look.scheme, logo: look.logo }
   return (
     <Editor
-      page={{ id, version, slug, title, description, shareImage, css, published, publishAt: iso(page.publishAt), unpublishAt: iso(page.unpublishAt), noindex, content }}
+      page={{ ...rest, content, id: page.id, version: page.version, publishAt: iso(publishAt), unpublishAt: iso(unpublishAt) }}
+      live={{ slug: page.slug, published: page.published }}
+      waiting={!!held}
       kinds={kinds}
       drawn={drawn}
       uploads={hasBucket()}

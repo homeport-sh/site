@@ -5,7 +5,7 @@ import { Button, createUsePuck, Puck, type Config, type Data, type Field } from 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Link from '@rsc-kit/core/Link'
 import { toEdit, type BlockSpec, type Content, type FieldSpec } from '@/blocks/spec'
-import { savePage } from '@/server/editor'
+import { discardWaiting, keepForLater, savePage } from '@/server/editor'
 import { DrawingsContext, DrawnBlock } from './drawn-block'
 import { dropDraft, keepDraft, readDraft } from './draft'
 import { ImageField } from './image-field'
@@ -36,7 +36,12 @@ export interface Preview {
   logo: string
 }
 interface Props {
+  /** What is worked on: the changes that wait, when there are some. */
   page: EditedPage
+  /** The page as visitors have it. */
+  live: { slug: string; published: boolean }
+  /** Whether `page` holds changes no visitor sees yet. */
+  waiting: boolean
   kinds: Record<string, BlockSpec>
   drawn: { key: string; ui: ReactNode }[]
   uploads: boolean
@@ -198,35 +203,66 @@ const usePage = createUsePuck()
 const written = ({ root, content }: Pick<Data, 'root' | 'content'>) => JSON.stringify([root.props, content])
 
 interface Saving {
+  id: string
+  waiting: boolean
   said: { text: string; bad?: boolean; discard?: boolean } | null
   saving: boolean
   edited: boolean
   live: { slug: string; published: boolean; showing?: boolean }
-  save: (data: Data) => void
+  /** `later`: without showing visitors. */
+  save: (data: Data, later?: boolean) => void
   discard: () => void
+  discardWaiting: () => void
 }
 const SavingContext = createContext<Saving | null>(null)
 
 /** The top right corner: leave, look at the page, save it. */
 function Actions() {
-  const { said, saving, edited, live, save, discard } = useContext(SavingContext)!
+  const { id, said, saving, edited, waiting, live, save, discard, discardWaiting } = useContext(SavingContext)!
   const data = usePage((puck) => puck.appState.data)
   return (
     <>
-      {said && <span role="status" className={`max-w-sm text-sm ${said.bad ? 'text-destructive' : 'text-muted-foreground'}`}>{said.text}</span>}
-      {said?.discard && (
-        <button type="button" onClick={discard} className="rounded-md px-3 py-1.5 text-sm underline underline-offset-4">
-          Discard them
-        </button>
+      {/* Over the canvas: the bar has no room for a sentence beside its buttons. */}
+      {said && (
+        <div role="status" className="fixed bottom-6 left-1/2 z-10 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-md border bg-background px-4 py-2 text-sm shadow-lg">
+          <span className={said.bad ? 'text-destructive' : ''}>{said.text}</span>
+          {said.discard && (
+            <button type="button" onClick={discard} className="underline underline-offset-4">
+              Discard them
+            </button>
+          )}
+        </div>
       )}
       {/* Unsaved changes stay in this browser (draft.ts): leaving loses nothing. */}
       <Link href="/admin/pages" className="rounded-md px-3 py-1.5 text-sm">
         Close
       </Link>
-      {live.published && live.showing !== false && (
+      {live.published && (
+        <Link href={`/admin/pages/${id}/history`} className="rounded-md px-3 py-1.5 text-sm">
+          History
+        </Link>
+      )}
+      {waiting && (
+        <>
+          <button type="button" onClick={discardWaiting} disabled={saving} className="rounded-md px-3 py-1.5 text-sm">
+            Discard
+          </button>
+          <Link href={`/admin/pages/${id}/preview`} className="rounded-md border px-3 py-1.5 text-sm">
+            Preview
+          </Link>
+        </>
+      )}
+      {!waiting && live.published && live.showing !== false && (
         <a href={live.slug === 'home' ? '/' : `/${live.slug}`} target="_blank" rel="noreferrer" className="rounded-md border px-3 py-1.5 text-sm">View</a>
       )}
-      <Button onClick={() => save(data)} disabled={!edited || saving} loading={saving}>Save</Button>
+      {live.published && (
+        <Button variant="secondary" onClick={() => save(data, true)} disabled={!edited || saving}>
+          Save for later
+        </Button>
+      )}
+      <Button onClick={() => save(data)} disabled={!(edited || waiting) || saving} loading={saving}>
+        {live.published ? 'Put live' : 'Save'}
+      </Button>
     </>
   )
 }
@@ -284,16 +320,17 @@ function opening(page: EditedPage, kinds: Props['kinds'], owner: boolean) {
   }
 }
 
-function Editing({ page, kinds, drawn, uploads, preview, owner }: Props) {
+function Editing({ page, live: before, waiting: held, kinds, drawn, uploads, preview, owner }: Props) {
   const [drawings] = useState(() => new Map(drawn.map(({ key, ui }) => [key, ui])))
   const [config] = useState(() => configOf(kinds, uploads, preview))
   const [first] = useState(() => opening(page, kinds, owner))
   const { opened } = first
-  const [live, setLive] = useState<{ version: number; slug: string; published: boolean; showing?: boolean }>({ version: first.version, slug: page.slug, published: page.published })
+  const [live, setLive] = useState<{ version: number; slug: string; published: boolean; showing?: boolean }>({ version: first.version, ...before })
   const [kept, setKept] = useState(() => written(opened))
   const [now, setNow] = useState(() => written(first.data))
+  const [waiting, setWaiting] = useState(held)
   const [saving, setSaving] = useState(false)
-  const [said, setSaid] = useState<Saving['said']>(first.said)
+  const [said, setSaid] = useState<Saving['said']>(first.said ?? (held ? { text: 'These changes are not on the site yet.' } : null))
   // Puck reads `data` once: a new round draws it again from `data`.
   const [start, setStart] = useState({ data: first.data, round: 0 })
   const edited = now !== kept
@@ -306,18 +343,32 @@ function Editing({ page, kinds, drawn, uploads, preview, owner }: Props) {
     setSaid(null)
   }
 
-  async function save(data: Data) {
+  async function dropWaiting() {
+    setSaving(true)
+    const { data, serverError } = await discardWaiting({ id: page.id, version: live.version }).catch(() => ({ data: undefined, serverError: 'Not discarded. Check your connection and try again.' }))
+    if (data?.refused || serverError) {
+      setSaid({ text: data?.refused ?? serverError ?? '', bad: true })
+      setSaving(false)
+      return
+    }
+    // the editor reads its page once: open it again as visitors have it
+    dropDraft(localStorage, page.id)
+    location.reload()
+  }
+
+  async function save(data: Data, later = false) {
     const { title, slug, description, shareImage, css, published, publishAt, unpublishAt, noindex } = data.root.props as unknown as Settings
     setSaving(true)
     setSaid(null)
     try {
-      const answer = await savePage({ id: page.id, version: live.version, title, slug, description, shareImage: shareImage ?? '', css: css ?? '', published, publishAt: publishAt ?? '', unpublishAt: unpublishAt ?? '', noindex: noindex ?? false, content: data.content as Content })
+      const answer = await (later ? keepForLater : savePage)({ id: page.id, version: live.version, title, slug, description, shareImage: shareImage ?? '', css: css ?? '', published, publishAt: publishAt ?? '', unpublishAt: unpublishAt ?? '', noindex: noindex ?? false, content: data.content as Content })
       const { saved, refused } = answer.data ?? {}
       if (saved) {
         dropDraft(localStorage, page.id)
         setLive(saved)
+        setWaiting(later)
         setKept(written(data))
-        setSaid({ text: saved.published ? (saved.showing ? 'Saved and live' : 'Saved, and shown between its dates') : 'Saved' })
+        setSaid({ text: later ? 'Saved. Not on the site until you put it live.' : saved.published ? (saved.showing ? 'Saved and live' : 'Saved, and shown between its dates') : 'Saved' })
       } else {
         const wrong = Object.values(answer.validationErrors ?? {}).flat()[0]
         setSaid({ text: refused ?? wrong ?? answer.serverError ?? 'Not saved. Try again.', bad: true })
@@ -331,7 +382,7 @@ function Editing({ page, kinds, drawn, uploads, preview, owner }: Props) {
   return (
     <DrawingsContext value={drawings}>
       <PreviewContext value={preview.css}>
-        <SavingContext value={{ said, saving, edited, live, save: (data) => void save(data), discard }}>
+        <SavingContext value={{ id: page.id, said, saving, edited, waiting, live, save: (data, later) => void save(data, later), discard, discardWaiting: () => void dropWaiting() }}>
           <Puck
             key={start.round}
             config={config}

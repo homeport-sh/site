@@ -1,12 +1,13 @@
-import { and, eq, gt, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, lte, notInArray, or, sql } from 'drizzle-orm'
 import { cache } from '@rsc-kit/core/cache'
 import { changed } from '@rsc-kit/core/changed'
 import type { Member } from '@/auth'
 import type { Content } from '@/blocks/spec'
 import { database } from '@/db'
-import { pages, type Page } from '@/db/schema'
+import { pages, pageVersions, waiting, type Page } from '@/db/schema'
 import { settingsTag } from './links'
 import { kick } from './schedule'
+import { draftOf, toKeep, VERSIONS_KEPT } from './waiting'
 
 /** The page served at /. */
 export const HOME = 'home'
@@ -139,13 +140,19 @@ const taken = (slug: string) => ({ refused: `Another page is already at ${addres
 const isUniqueViolation = (error: unknown): boolean =>
   error instanceof Error && ((error as { errno?: unknown }).errno === '23505' || isUniqueViolation(error.cause))
 
-export async function createPage(draft: Draft): Promise<Saved> {
+/** Why a page can't be saved like this, whoever saves it, or null. */
+export function draftRefusal(draft: Draft): { refused: string; field: 'slug' | 'shareImage' | 'unpublishAt' } | null {
   const refusal = slugRefusal(draft.slug)
   if (refusal) return { refused: refusal, field: 'slug' }
-  const badImage = shareImageRefusal(draft.shareImage)
-  if (badImage) return badImage
-  const badDates = datesRefusal(draft)
-  if (badDates) return badDates
+  return shareImageRefusal(draft.shareImage) ?? datesRefusal(draft)
+}
+export const cssRefusal = () => ({ refused: 'Only the app’s owner can change this page’s CSS.', field: 'css' as const })
+export const gone = () => ({ refused: 'This page was deleted.' })
+export const stale = () => ({ refused: 'This page was saved somewhere else since you opened it. Reload to see that version.' })
+
+export async function createPage(draft: Draft): Promise<Saved> {
+  const refusal = draftRefusal(draft)
+  if (refusal) return refusal
   const [page] = await database().insert(pages).values(draft).onConflictDoNothing({ target: pages.slug }).returning()
   if (!page) return taken(draft.slug)
   await changed(...tagsOf(page.slug))
@@ -155,33 +162,40 @@ export async function createPage(draft: Draft): Promise<Saved> {
 
 /**
  * Saves over the version the editor opened; a page saved since is left as it
- * is. A page's CSS is the owner's to change, like the site's: anyone on the
- * team saves the rest.
+ * is. What visitors see changes at once: what they saw before is kept to
+ * bring back, and changes that waited are done with. A page's CSS is the
+ * owner's to change, like the site's: anyone on the team saves the rest.
  */
 export async function savePage(id: string, version: number, draft: Draft, by: Member): Promise<Saved> {
-  const refusal = slugRefusal(draft.slug)
-  if (refusal) return { refused: refusal, field: 'slug' }
-  const badImage = shareImageRefusal(draft.shareImage)
-  if (badImage) return badImage
-  const badDates = datesRefusal(draft)
-  if (badDates) return badDates
+  const refusal = draftRefusal(draft)
+  if (refusal) return refusal
   const before = await pageById(id)
-  if (!before) return { refused: 'This page was deleted.' }
-  if (draft.css !== before.css && !by.roles.includes('owner')) {
-    return { refused: 'Only the app’s owner can change this page’s CSS.', field: 'css' }
-  }
+  if (!before) return gone()
+  if (before.version !== version) return stale()
+  if (draft.css !== before.css && !by.roles.includes('owner')) return cssRefusal()
   let page: Page | undefined
   try {
-    ;[page] = await database()
-      .update(pages)
-      .set({ ...draft, version: sql`${pages.version} + 1`, updatedAt: new Date() })
-      .where(and(eq(pages.id, id), eq(pages.version, version)))
-      .returning()
+    page = await database().transaction(async (tx) => {
+      const [saved] = await tx
+        .update(pages)
+        .set({ ...draft, version: sql`${pages.version} + 1`, updatedAt: new Date() })
+        .where(and(eq(pages.id, id), eq(pages.version, version)))
+        .returning()
+      if (!saved) return undefined
+      await tx.delete(waiting).where(eq(waiting.pageId, id))
+      const was = toKeep(draftOf(before))
+      if (before.published && !Bun.deepEquals(was, toKeep(draftOf(saved)))) {
+        await tx.insert(pageVersions).values({ pageId: id, version, draft: was, by: by.name })
+        const newest = tx.select({ id: pageVersions.id }).from(pageVersions).where(eq(pageVersions.pageId, id)).orderBy(desc(pageVersions.version)).limit(VERSIONS_KEPT)
+        await tx.delete(pageVersions).where(and(eq(pageVersions.pageId, id), notInArray(pageVersions.id, newest)))
+      }
+      return saved
+    })
   } catch (error) {
     if (isUniqueViolation(error)) return taken(draft.slug)
     throw error
   }
-  if (!page) return { refused: 'This page was saved somewhere else since you opened it. Reload to see that version.' }
+  if (!page) return stale()
   // The address it had and the one it has: the old one must stop answering.
   const moved = before.slug !== page.slug || whenShown(before) !== whenShown(page)
   await changed(...new Set([...tagsOf(before.slug), ...tagsOf(page.slug), ...(moved ? await settingsTag([id]) : [])]))
@@ -196,7 +210,7 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
  */
 export async function copyPage(id: string, to: { title: string; slug: string }): Promise<Saved> {
   const from = await pageById(id)
-  if (!from) return { refused: 'This page was deleted.' }
+  if (!from) return gone()
   const { description, shareImage, css, noindex, content } = from
   return createPage({ ...to, description, shareImage, css, noindex, content, published: false, publishAt: null, unpublishAt: null })
 }

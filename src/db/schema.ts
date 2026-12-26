@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, check, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import type { Content } from '@/blocks/spec'
 import type { SiteLink } from '@/site/look-options'
+import type { KeptDraft } from '@/site/waiting'
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 
@@ -29,6 +30,39 @@ export const pages = pgTable('pages', {
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/**
+ * Changes to a page that no visitor sees until they are put live. Beside the
+ * page, not in it: what draws the site never reads them.
+ */
+export const waiting = pgTable('waiting', {
+  pageId: uuid('page_id')
+    .primaryKey()
+    .references(() => pages.id, { onDelete: 'cascade' }),
+  draft: jsonb('draft').$type<KeptDraft>().notNull(),
+  /** The name of who saved them last. */
+  by: text('by').notNull(),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+/** What a page was before a save changed what visitors see: the newest few, to bring back. */
+export const pageVersions = pgTable(
+  'page_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pageId: uuid('page_id')
+      .notNull()
+      .references(() => pages.id, { onDelete: 'cascade' }),
+    /** The page's version number then. */
+    version: integer('version').notNull(),
+    draft: jsonb('draft').$type<KeptDraft>().notNull(),
+    /** The name of who replaced it. */
+    by: text('by').notNull(),
+    /** When it was replaced. */
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('page_versions_page').on(t.pageId, t.version)],
+)
 
 /** One email from a sign-up block. An address is kept once, lowercased. */
 export const signups = pgTable('signups', {

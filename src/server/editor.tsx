@@ -2,12 +2,15 @@
 
 import { desc } from 'drizzle-orm'
 import * as z from 'zod'
+import { redirect } from '@rsc-kit/core/redirect'
+import type { Member } from '@/auth'
 import { check, Drawn } from '@/blocks'
 import { database } from '@/db'
 import { images } from '@/db/schema'
 import { css } from '@/site/look-options'
 import { isLive, savePage as save } from '@/site/pages'
 import { bucket, hasBucket } from '@/site/storage'
+import { bringBack as restore, discardWaiting as discard, keepForLater as keep, putLive as live } from '@/site/waiting'
 import { ownerClient } from './client'
 
 const moment = z.union([z.iso.datetime({ offset: true }), z.literal('')]).transform((at) => (at ? new Date(at) : null))
@@ -19,32 +22,55 @@ export const drawBlock = ownerClient
   .input(z.object({ type: z.string().max(60), props: z.record(z.string(), z.unknown()) }))
   .handler(async ({ input }) => <Drawn type={input.type} props={input.props} />)
 
-export const savePage = ownerClient
-  .input(
-    z.object({
-      id: z.uuid(),
-      version: z.number().int(),
-      title: z.string().trim().min(1, 'A page needs a title.').max(200),
-      description: z.string().trim().max(300),
-      shareImage: z.string().trim().max(2000),
-      css,
-      slug: z.string().trim(),
-      published: z.boolean(),
-      // ISO, as the browser picked it in its own time zone; '' for none
-      publishAt: moment,
-      unpublishAt: moment,
-      noindex: z.boolean(),
-      content: z.array(z.object({ type: z.string().max(60), props })).max(300),
-    }),
-  )
-  .handler(async ({ input: { id, version, content, ...page }, ctx }) => {
-    const checked = check(content)
-    if ('refused' in checked) return { refused: `Something in the ${checked.refused} block is too long or not allowed.` }
-    const saved = await save(id, version, { ...page, content: checked.content }, ctx.user)
-    if ('refused' in saved) return { refused: saved.refused, field: saved.field }
-    const { version: now, slug, published } = saved.page
-    return { saved: { version: now, slug, published, showing: isLive(saved.page) } }
-  })
+const page = z.object({
+  id: z.uuid(),
+  version: z.number().int(),
+  title: z.string().trim().min(1, 'A page needs a title.').max(200),
+  description: z.string().trim().max(300),
+  shareImage: z.string().trim().max(2000),
+  css,
+  slug: z.string().trim(),
+  published: z.boolean(),
+  // ISO, as the browser picked it in its own time zone; '' for none
+  publishAt: moment,
+  unpublishAt: moment,
+  noindex: z.boolean(),
+  content: z.array(z.object({ type: z.string().max(60), props })).max(300),
+})
+
+/** Checks what the editor sent, saves it one way or the other, and answers what the editor shows next. */
+async function saved({ id, version, content, ...rest }: z.output<typeof page>, user: Member, how: typeof save) {
+  const checked = check(content)
+  if ('refused' in checked) return { refused: `Something in the ${checked.refused} block is too long or not allowed.` }
+  const result = await how(id, version, { ...rest, content: checked.content }, user)
+  if ('refused' in result) return { refused: result.refused, field: result.field }
+  const { version: now, slug, published } = result.page
+  return { saved: { version: now, slug, published, showing: isLive(result.page) } }
+}
+
+/** Saves a page as visitors get it, at once. */
+export const savePage = ownerClient.input(page).handler(({ input, ctx }) => saved(input, ctx.user, save))
+
+/** Saves changes to a page without showing visitors: they wait to be put live. */
+export const keepForLater = ownerClient.input(page).handler(({ input, ctx }) => saved(input, ctx.user, keep))
+
+const seen = z.object({ id: z.uuid(), version: z.number().int() })
+const toEditor = (id: string) => redirect(`/admin/pages/${id}`)
+
+export const putLive = ownerClient.input(seen).handler(async ({ input: { id, version }, ctx }) => {
+  const result = await live(id, version, ctx.user)
+  return 'refused' in result ? { refused: result.refused } : toEditor(id)
+})
+
+export const discardWaiting = ownerClient.input(seen).handler(async ({ input: { id, version } }) => {
+  const result = await discard(id, version)
+  return 'refused' in result ? { refused: result.refused } : toEditor(id)
+})
+
+export const bringBack = ownerClient.input(seen.extend({ earlier: z.uuid() })).handler(async ({ input: { id, version, earlier }, ctx }) => {
+  const result = await restore(id, version, earlier, ctx.user)
+  return 'refused' in result ? { refused: result.refused } : toEditor(id)
+})
 
 /** Where the browser sends an image, straight to the bucket. */
 export const signImage = ownerClient.handler(async () => {

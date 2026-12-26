@@ -21,6 +21,7 @@ import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { copyPage, createPage, deletePage, savePage, slugRefusal, statusOf } from '../src/site/pages'
 import { runSchedule } from '../src/site/schedule'
+import { bringBack, discardWaiting, earlierVersion, earlierVersions, keepForLater, putLive, VERSIONS_KEPT, waitingFor } from '../src/site/waiting'
 import { join } from '../src/site/signups'
 import { versions } from '../src/versions'
 import { homeportUser, strangerUser } from './homeport-user'
@@ -891,6 +892,148 @@ describe('publishing on a date', () => {
   test('homeport drains the schedule on demand', async () => {
     const yaml = await Bun.file('homeport.yaml').text()
     expect(yaml).toMatch(/^queue:\n {2}drain: queue:drain$/m)
+  })
+})
+
+describe('changes that wait', () => {
+  test('are not on the site until put live, and then are gone from waiting', async () => {
+    const page = await made('bakery', 'Fresh bread')
+    const kept = await keepForLater(page.id, page.version, { ...draft('bakery', 'Fresh cakes'), publishAt: at(-60_000) }, member)
+    expect(kept).toMatchObject({ page: { title: 'Fresh bread', version: 2 } })
+    expect(await app.markup('/bakery')).toContain('Fresh bread')
+    expect(await app.markup('/bakery')).not.toContain('Fresh cakes')
+    expect(await waitingFor(page.id)).toMatchObject({ by: 'Ada', draft: { title: 'Fresh cakes', publishAt: expect.any(Date), unpublishAt: null } })
+
+    expect(await putLive(page.id, 2, member)).toMatchObject({ page: { title: 'Fresh cakes', version: 3 } })
+    expect(await app.markup('/bakery')).toContain('Fresh cakes')
+    expect(await waitingFor(page.id)).toBeNull()
+    expect(await putLive(page.id, 3, member)).toMatchObject({ refused: expect.stringContaining('Nothing is waiting') })
+  })
+
+  test('a save from an editor opened before them is refused, and so is putting live what was changed since', async () => {
+    const page = await made('two-tabs', 'First')
+    await keepForLater(page.id, 1, draft('two-tabs', 'Second'), owner)
+    expect(await savePage(page.id, 1, draft('two-tabs', 'Old tab'), owner)).toMatchObject({ refused: expect.stringContaining('saved somewhere else') })
+    expect(await keepForLater(page.id, 1, draft('two-tabs', 'Old tab'), owner)).toMatchObject({ refused: expect.stringContaining('saved somewhere else') })
+    await keepForLater(page.id, 2, draft('two-tabs', 'Third'), owner)
+    // whoever looked at the preview saw Second, not Third
+    expect(await putLive(page.id, 2, owner)).toMatchObject({ refused: expect.stringContaining('saved somewhere else') })
+    expect(await discardWaiting(page.id, 2)).toMatchObject({ refused: expect.stringContaining('saved somewhere else') })
+    expect(await waitingFor(page.id)).toMatchObject({ draft: { title: 'Third' } })
+  })
+
+  test('discarded, the page is as it was', async () => {
+    const page = await made('discarded', 'Kept')
+    await keepForLater(page.id, 1, draft('discarded', 'Not this'), owner)
+    expect(await discardWaiting(page.id, 2)).toMatchObject({ page: { title: 'Kept', version: 3 } })
+    expect(await waitingFor(page.id)).toBeNull()
+    expect(await app.markup('/discarded')).toContain('Kept')
+  })
+
+  test('an address taken meanwhile is refused, and they keep waiting', async () => {
+    const page = await made('moving', 'Moving')
+    await keepForLater(page.id, 1, draft('moved-here', 'Moving'), owner)
+    await made('moved-here', 'Quicker')
+    expect(await putLive(page.id, 2, owner)).toMatchObject({ field: 'slug' })
+    expect(await waitingFor(page.id)).not.toBeNull()
+    expect(await keepForLater(page.id, 2, draft('admin', 'Moving'), owner)).toMatchObject({ field: 'slug' })
+  })
+
+  test("a page's CSS is still the owner's: a member keeps what the owner wrote, and can't put it live", async () => {
+    const page = await made('css-waits', 'Styled')
+    const red = { ...draft('css-waits', 'Styled'), css: 'body{color:red}' }
+    expect(await keepForLater(page.id, 1, red, member)).toMatchObject({ field: 'css' })
+    await keepForLater(page.id, 1, red, owner)
+    expect(await keepForLater(page.id, 2, { ...red, title: 'By Grace' }, member)).toMatchObject({ page: { version: 3 } })
+    expect(await putLive(page.id, 3, member)).toMatchObject({ field: 'css' })
+    expect(await putLive(page.id, 3, owner)).toMatchObject({ page: { css: 'body{color:red}' } })
+  })
+
+  test('an image they show is not deleted', async () => {
+    const url = 'https://images.example/uploads/waiting'
+    const [{ id }] = await db`insert into images (url, name) values (${url}, 'cake.webp') returning id`
+    const page = await made('cake', 'Cake')
+    await keepForLater(page.id, 1, { ...draft('cake', 'Cake'), content: [{ type: 'image', props: { id: 'image-1', src: url, alt: '', caption: '' } }] }, owner)
+    await expect(deleteImage(id)).rejects.toThrow('“Cake” shows this image')
+    await discardWaiting(page.id, 2)
+    await deleteImage(id)
+    expect(await db`select 1 from images where id = ${id}`).toHaveLength(0)
+  })
+
+  test('the list says so, the editor opens them, and the preview shows them to the team alone', async () => {
+    const page = await made('previewed', 'What visitors see')
+    const preview = `/admin/pages/${page.id}/preview`
+    const get = async (at: string) => app.fetch(at, { headers: signedIn() })
+    // found out while the page streams, so it is what it says and not its status
+    expect(await (await get(preview)).text()).not.toContain('Put live')
+    await keepForLater(page.id, 1, draft('previewed', 'What is waiting'), owner)
+
+    expect((await app.fetch(preview, { redirect: 'manual' })).status).toBe(401)
+    const html = await (await get(preview)).text()
+    expect(html).toContain('What is waiting')
+    expect(html).toContain('Put live')
+    expect(await (await get(`/admin/pages/${page.id}`)).text()).toContain('What is waiting')
+    expect(await (await get('/admin/pages?q=What+visitors')).text()).toContain('Live, changes waiting')
+  })
+})
+
+describe('earlier versions', () => {
+  test('what visitors saw is kept each time it changes; one comes back where the page is now', async () => {
+    const page = await made('history', 'One')
+    expect(await earlierVersions(page.id)).toEqual([])
+    await savePage(page.id, 1, draft('history', 'Two'), owner)
+    await savePage(page.id, 2, draft('history-moved', 'Three'), { ...owner, name: 'Grace' })
+    // a save that changes nothing leaves nothing to go back to
+    await savePage(page.id, 3, draft('history-moved', 'Three'), owner)
+    const list = await earlierVersions(page.id)
+    expect(list.map(({ title, by }) => [title, by])).toEqual([['Two', 'Grace'], ['One', 'Ada']])
+
+    expect(await bringBack(page.id, 4, list[1].id, owner)).toMatchObject({ page: { title: 'One', slug: 'history-moved', published: true } })
+    expect(await app.markup('/history-moved')).toContain('One')
+    // and that can be undone too
+    expect((await earlierVersions(page.id))[0].title).toBe('Three')
+  })
+
+  test('a page nobody could see keeps none', async () => {
+    const page = await made('unseen', 'One', false)
+    await savePage(page.id, 1, draft('unseen', 'Two'), owner)
+    expect(await earlierVersions(page.id)).toEqual([])
+  })
+
+  test('only the newest are kept', async () => {
+    const page = await made('many', 'v0')
+    for (let n = 1; n <= VERSIONS_KEPT + 2; n++) await savePage(page.id, n, draft('many', `v${n}`), owner)
+    const list = await earlierVersions(page.id)
+    expect(list).toHaveLength(VERSIONS_KEPT)
+    expect(list[0].title).toBe(`v${VERSIONS_KEPT + 1}`)
+  })
+
+  test("is refused over changes that wait, for another page's version, and to a stranger", async () => {
+    const page = await made('strict', 'One')
+    const other = await made('strict-other', 'Other')
+    await savePage(page.id, 1, draft('strict', 'Two'), owner)
+    const [one] = await earlierVersions(page.id)
+    expect(await earlierVersion(other.id, one.id)).toBeNull()
+    expect(await bringBack(other.id, 1, one.id, owner)).toMatchObject({ refused: expect.any(String) })
+    await keepForLater(page.id, 2, draft('strict', 'Three'), owner)
+    expect(await bringBack(page.id, 3, one.id, owner)).toMatchObject({ refused: expect.stringContaining('waiting') })
+    expect(await waitingFor(page.id)).not.toBeNull()
+
+    for (const at of [`/admin/pages/${page.id}/history`, `/admin/pages/${page.id}/history/${one.id}`]) {
+      expect((await app.fetch(at, { redirect: 'manual' })).status).toBe(401)
+      const res = await app.fetch(at, { headers: signedIn() })
+      expect([at, res.status]).toEqual([at, 200])
+      expect(await res.text()).toContain('One')
+    }
+    expect(await (await app.fetch(`/admin/pages/${other.id}/history/${one.id}`, { headers: signedIn() })).text()).not.toContain('Bring it back')
+  })
+
+  test('go with their page', async () => {
+    const page = await made('gone', 'One')
+    await savePage(page.id, 1, draft('gone', 'Two'), owner)
+    await keepForLater(page.id, 2, draft('gone', 'Three'), owner)
+    await deletePage(page.id)
+    expect(await db`select 1 from page_versions where page_id = ${page.id} union all select 1 from waiting where page_id = ${page.id}`).toHaveLength(0)
   })
 })
 
