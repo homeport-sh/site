@@ -18,7 +18,7 @@ import { DAYS_KEPT, deletePage, restorePage } from '../src/site/deleted'
 import { deleteImage } from '../src/site/images'
 import { pageMetadata } from '../src/site/metadata'
 import { DEFAULTS, lookNow, safeCss, saveSettings, siteSettings, themeCss, VERSIONS_KEPT, type Look } from '../src/site/settings'
-import { bucketOf } from '../src/site/storage'
+import { bucketOf, copyPicture, keepPicture } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { copyPage, createPage, savePage, slugRefusal, statusOf } from '../src/site/pages'
 import { runSchedule } from '../src/site/schedule'
@@ -212,7 +212,7 @@ describe('a page', () => {
 describe('the admin', () => {
   const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/deleted', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings']
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/deleted', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings', '/admin/connect']
   }
 
   test('is closed without homeport saying who it is, on every page', async () => {
@@ -252,6 +252,7 @@ describe('the admin', () => {
         ['/admin/messages/export', 'Message'],
         ['/admin/photos', 'Photos need public storage'],
         ['/admin/settings', 'Custom CSS'],
+        ['/admin/connect', 'Connect Claude'],
       ]) {
         const res = await app.fetch(at, { headers })
         expect([at, res.status]).toEqual([at, 200])
@@ -1318,5 +1319,158 @@ describe('the contact form', () => {
     await send('/contact', { name: 'X', email: 'x@example.com', message: '' })
     const [{ count: after }] = await db`select count(*)::int as count from messages`
     expect(after).toBe(before)
+  })
+})
+
+describe("a member's own AI app, at /mcp", () => {
+  const ada = homeportUser({ via: 'Claude' })
+  const grace = homeportUser({ sub: 'u-2', name: 'Grace', roles: ['member'], via: 'Claude' })
+  const post = (body: unknown, headers: Record<string, string> = {}) =>
+    app.fetch('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body) })
+  /** The message in an answer, sent whole or as a stream. */
+  const message = async (res: Response) => {
+    const text = await res.text()
+    return JSON.parse(text.startsWith('{') ? text : text.split('\n').find((l) => l.startsWith('data: {'))!.slice(6))
+  }
+  async function call(name: string, args: Record<string, unknown> = {}, token = ada) {
+    const { result, error } = await message(await post({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, signedIn(token)))
+    if (error) return { refused: String(error.message) }
+    const text: string = result.content[0].text
+    return result.isError ? { refused: text } : JSON.parse(text)
+  }
+  const visitorSees = async (path: string) => (await app.fetch(path)).text()
+
+  test('is closed to anyone homeport does not name', async () => {
+    const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }
+    for (const headers of [{}, signedIn(strangerUser()), signedIn(homeportUser({ exp: 1 }))]) {
+      const res = await post(list, headers)
+      expect(res.status).toBe(401)
+      expect(await res.text()).not.toContain('site_overview')
+    }
+  })
+
+  test('answers the newest protocol and the one before it, and holds no connection open', async () => {
+    const version = '2026-07-28'
+    const meta = { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' } }
+    const found = await post({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: meta } }, { ...signedIn(ada), 'mcp-protocol-version': version, 'mcp-method': 'server/discover' })
+    expect(found.status).toBe(200)
+    expect((await message(found)).result.capabilities.tools.listChanged).toBeFalsy()
+
+    const began = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }, signedIn(ada))
+    expect((await message(began)).result.serverInfo.title).toBe('Acme Rockets')
+  })
+
+  test('can look and suggest: no tool puts live, deletes, or reads what visitors sent', async () => {
+    const { result } = await message(await post({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, signedIn(ada)))
+    const tools: { name: string; title?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[] = result.tools
+    expect(tools.map(({ name }) => name)).toEqual(['site_overview', 'read_page', 'create_page', 'change_page', 'change_look', 'list_pictures', 'add_picture'])
+    for (const { name, title, annotations } of tools) {
+      expect([name, !!title, annotations?.readOnlyHint === true || annotations?.destructiveHint === false]).toEqual([name, true, true])
+    }
+  })
+
+  test('is told the pages, the look and every block', async () => {
+    const site = await call('site_overview')
+    expect(site.address).toBe('https://acme.example')
+    expect(Object.keys(site.blocks)).toEqual(Object.keys(blocks))
+    expect(site.pages.map(({ title }: { title: string }) => title)).toContain('Acme Rockets')
+    expect(site.you).toEqual({ canChangeCss: true, canAddPictures: false })
+    expect((await call('site_overview', {}, grace)).you.canChangeCss).toBe(false)
+  })
+
+  test('a page it makes is seen by nobody until a person puts it live', async () => {
+    const page = await call('create_page', { title: 'Our bakery', address: 'ai-bakery', blocks: [{ type: 'hero', fields: { heading: 'Bread, daily' } }, { type: 'text', fields: { body: '<p>Hi <script>alert(1)</script><strong>there</strong></p>' } }] })
+    expect(page).toMatchObject({ live: false, address: '/ai-bakery', preview: `https://acme.example/admin/pages/${page.page}/preview` })
+    expect((await app.fetch('/ai-bakery')).status).toBe(404)
+
+    const held = await waitingFor(page.page)
+    expect(held?.by).toBe('Ada, with Claude')
+    expect(JSON.stringify(held?.draft.content)).not.toContain('script')
+    const preview = await (await app.fetch(`/admin/pages/${page.page}/preview`, { headers: signedIn() })).text()
+    expect(preview).toContain('Bread, daily')
+    expect(preview).toContain('shows the page to visitors')
+
+    expect(await putLive(page.page, page.version, owner)).toMatchObject({ page: { published: true } })
+    expect(await visitorSees('/ai-bakery')).toContain('Bread, daily')
+  })
+
+  test('a change waits, keeps the rest of the page, and builds on what already waits', async () => {
+    const page = await made('ai-change', 'As it was')
+    const read = await call('read_page', { page: page.id })
+    expect(read).toMatchObject({ version: 1, title: 'As it was', changesWaiting: null, blocks: [{ type: 'hero', id: 'hero-1' }] })
+
+    const first = await call('change_page', { page: page.id, version: 1, edits: [{ id: 'hero-1', fields: { heading: 'As it will be' } }] })
+    expect(first).toMatchObject({ live: false, version: 2 })
+    expect(await call('change_page', { page: page.id, version: 2, description: 'Said twice' })).toMatchObject({ version: 3 })
+    expect(await visitorSees('/ai-change')).toContain('As it was')
+    expect(await visitorSees('/ai-change')).not.toContain('As it will be')
+    expect((await waitingFor(page.id))?.draft).toMatchObject({ title: 'As it was', description: 'Said twice', published: true, content: [{ props: { id: 'hero-1', heading: 'As it will be', align: 'left' } }] })
+  })
+
+  test('is refused over a page changed since it read it', async () => {
+    const page = await made('ai-stale', 'Mine')
+    await keepForLater(page.id, 1, draft('ai-stale', 'A person was here'), owner)
+    expect((await call('change_page', { page: page.id, version: 1, title: 'Too late' })).refused).toContain('Nothing was changed')
+    expect((await waitingFor(page.id))?.draft.title).toBe('A person was here')
+  })
+
+  test('is told what is wrong with a block, so it can put it right', async () => {
+    const page = await made('ai-blocks', 'Blocks')
+    const send = async (type: string, fields: Record<string, unknown>) => (await call('change_page', { page: page.id, version: 1, blocks: [{ type, fields }] })).refused
+    expect(await send('carousel', {})).toContain('there is no block "carousel"')
+    expect(await send('hero', { headline: 'Hi' })).toContain('has no field "headline"')
+    expect(await send('features', { items: [{ name: 'Hi' }] })).toContain('has no field "name"')
+    expect(await send('hero', { heading: 'x'.repeat(121) })).toContain('hero heading')
+    expect((await call('change_page', { page: page.id, version: 1, edits: [{ id: 'nope', fields: {} }] })).refused).toContain('no block with the id nope')
+    expect(await waitingFor(page.id)).toBeNull()
+  })
+
+  test("CSS is the owner's, through an AI app too", async () => {
+    const page = await made('ai-css', 'Styled')
+    expect(await call('change_page', { page: page.id, version: 1, css: 'body{color:red}' }, grace)).toHaveProperty('refused')
+    expect(await call('create_page', { title: 'Hers', address: 'ai-css-2', css: 'body{color:red}', blocks: [] }, grace)).toHaveProperty('refused')
+    expect(await db`select 1 from pages where slug = 'ai-css-2'`).toHaveLength(0)
+    expect(await call('change_look', { version: (await lookNow()).version, css: 'body{color:red}' }, grace)).toHaveProperty('refused')
+    expect(await call('change_page', { page: page.id, version: 1, css: 'body{color:red}' })).toMatchObject({ version: 2 })
+  })
+
+  test('the look waits too, and what it leaves out stays', async () => {
+    const before = await lookNow()
+    const kept = await call('change_look', { version: before.version, accent: '#0f766e' })
+    expect(kept).toMatchObject({ live: false, preview: 'https://acme.example/admin/settings/preview' })
+    expect(await lookNow()).toMatchObject({ look: before.look })
+    expect(await waitingLook()).toMatchObject({ by: 'Ada, with Claude', look: { ...before.look, accent: '#0f766e' } })
+    expect(await call('change_look', { version: before.version, name: 'Too late' })).toHaveProperty('refused')
+    await discardLook(kept.version)
+  })
+
+  test('one stuck in a loop is told to wait, and nobody else is', async () => {
+    const ask = (sub: string) => app.fetch('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', ...signedIn(homeportUser({ sub })) }, body: '{}' })
+    const answers = await Promise.all(Array.from({ length: 121 }, () => ask('u-loop')))
+    const over = answers.filter((res) => res.status === 429)
+    expect(over).toHaveLength(1)
+    expect(Number(over[0].headers.get('retry-after'))).toBeGreaterThan(0)
+    expect((await ask('u-other')).status).not.toBe(429)
+  })
+
+  test('no page can take its address', () => {
+    expect(slugRefusal('mcp')).not.toBeNull()
+  })
+
+  test('without storage it is told where the person adds it', async () => {
+    expect((await call('add_picture', { from: 'https://images.example/a.png', name: 'A' })).refused).toContain('no storage for pictures')
+  })
+})
+
+describe('a picture copied from an address', () => {
+  test('nothing private is asked, and what went wrong is said', async () => {
+    for (const address of ['https://127.0.0.1/a.png', 'https://[::ffff:169.254.169.254]/a.png', 'http://images.example/a.png', 'file:///etc/passwd']) {
+      expect([address, await copyPicture(address)]).toEqual([address, { refused: expect.stringContaining('public https address') }])
+    }
+    expect(await copyPicture('not an address')).toEqual({ refused: expect.stringContaining('public https address') })
+  })
+
+  test('what is not a picture is not kept, whatever it says it is', async () => {
+    for (const text of ['<svg xmlns="http://www.w3.org/2000/svg"/>', '<html>', '']) expect(await keepPicture(new TextEncoder().encode(text))).toBeNull()
   })
 })

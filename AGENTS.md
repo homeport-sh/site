@@ -1,4 +1,4 @@
-<!-- rsc-kit:start {"version":"0.72.1","host":"bun","sourceDir":"src","env":true,"pwa":false} -->
+<!-- rsc-kit:start {"version":"0.74.0","host":"bun","sourceDir":"src","env":true,"pwa":false} -->
 # Working in this project
 
 React Server Components through `@rsc-kit/core`, a Vite plugin. Routes are
