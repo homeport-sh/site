@@ -42,6 +42,12 @@ under **History** in the editor. Look at one and bring it back; its address
 and who can see it stay as they are now. An image deleted since is missing
 from it.
 
+### Deleted pages
+
+A deleted page leaves the site and frees its address at once. **Deleted
+pages** keeps it for 30 days with the changes that waited and its history;
+**Restore** puts it back as it was, or at another address if its own is taken.
+
 ### Adding a block
 
 Add it to `src/blocks/index.tsx`: a label, a schema for its data, the fields

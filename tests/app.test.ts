@@ -14,12 +14,13 @@ import { notices } from './preload'
 import { dropDraft, keepDraft, readDraft } from '../src/editor/draft'
 import { fitted } from '../src/editor/shrink'
 import { href, imageSrc } from '../src/lib/href'
+import { DAYS_KEPT, deletePage, restorePage } from '../src/site/deleted'
 import { deleteImage } from '../src/site/images'
 import { pageMetadata } from '../src/site/metadata'
 import { DEFAULTS, lookNow, safeCss, saveSettings, siteSettings, themeCss, VERSIONS_KEPT, type Look } from '../src/site/settings'
 import { bucketOf } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
-import { copyPage, createPage, deletePage, savePage, slugRefusal, statusOf } from '../src/site/pages'
+import { copyPage, createPage, savePage, slugRefusal, statusOf } from '../src/site/pages'
 import { runSchedule } from '../src/site/schedule'
 import { bringBack, discardWaiting, earlierVersion, earlierVersions, keepForLater, putLive, waitingFor } from '../src/site/waiting'
 import { bringLookBack, discardLook, earlierLook, earlierLooks, keepLookForLater, putLookLive, waitingLook } from '../src/site/waiting-look'
@@ -67,6 +68,11 @@ const owner = { id: 'u-1', name: 'Ada', email: 'ada@example.com', roles: ['owner
 const member = { ...owner, id: 'u-2', roles: ['member'] }
 /** Saves the settings as someone who just opened them. */
 const setLook = async (typed: Look, by: typeof owner) => saveSettings((await lookNow()).version, typed, by)
+const look = (changes: Partial<Look> = {}): Look => ({ ...DEFAULTS, ...changes })
+const link = (label: string, to: string) => ({ label, to })
+/** The first element of a kind in a page, and the links in some markup: what each says and where it goes. */
+const part = (html: string, tag: string) => html.match(new RegExp(`<${tag} [^>]*>.*?</${tag}>`, 's'))?.[0] ?? ''
+const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([, to, label]) => [label, to])
 async function made(slug: string, heading: string, published = true) {
   const result = await createPage(draft(slug, heading, published))
   if (!('page' in result)) throw new Error(result.refused)
@@ -184,7 +190,7 @@ describe('a page', () => {
     expect(await app.markup('/about/us')).toContain('After')
     expect((await app.fetch('/about/team')).status).toBe(404)
 
-    await deletePage(page.id)
+    await deletePage(page.id, owner)
     expect((await app.fetch('/about/us')).status).toBe(404)
   })
 
@@ -206,7 +212,7 @@ describe('a page', () => {
 describe('the admin', () => {
   const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings']
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/deleted', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings']
   }
 
   test('is closed without homeport saying who it is, on every page', async () => {
@@ -452,7 +458,7 @@ describe('images', () => {
     if (!('page' in result)) throw new Error(result.refused)
     await expect(deleteImage(id)).rejects.toThrow('“Our cats” shows this image. Take it off that page first.')
     expect(await db`select 1 from images where id = ${id}`).toHaveLength(1)
-    await deletePage(result.page.id)
+    await deletePage(result.page.id, owner)
     await deleteImage(id)
     expect(await db`select 1 from images where id = ${id}`).toHaveLength(0)
     // gone already: nothing to do
@@ -467,7 +473,7 @@ describe('images', () => {
     const result = await createPage({ ...draft('dogs', 'Our dogs', false), content: checked.content })
     if (!('page' in result)) throw new Error(result.refused)
     await expect(deleteImage(id)).rejects.toThrow('“Our dogs” shows this image.')
-    await deletePage(result.page.id)
+    await deletePage(result.page.id, owner)
     await deleteImage(id)
   })
 })
@@ -540,7 +546,6 @@ describe('joining', () => {
 })
 
 describe('site settings', () => {
-  const look = (changes: Partial<Look> = {}): Look => ({ ...DEFAULTS, ...changes })
   const head = (html: string) => html.slice(0, html.indexOf('</head>'))
   const meta = (html: string, key: string) => html.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`))?.[1]
 
@@ -710,7 +715,7 @@ describe('site settings', () => {
     if (!('page' in result)) throw new Error(result.refused)
     expect(await signUp('/thanks', 'grace@example.com')).toContain(own)
     expect(await signUp('/', 'linus@example.com')).toContain('on the list. We')
-    await deletePage(result.page.id)
+    await deletePage(result.page.id, owner)
   })
 
   test('every block is wrapped in a class of its own, to style it by', async () => {
@@ -732,10 +737,6 @@ describe('site settings', () => {
 })
 
 describe('the menu and footer', () => {
-  const link = (label: string, to: string) => ({ label, to })
-  const look = (changes: Partial<Look>): Look => ({ ...DEFAULTS, ...changes })
-  const part = (html: string, tag: string) => html.match(new RegExp(`<${tag} [^>]*>.*?</${tag}>`, 's'))?.[0] ?? ''
-  const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(([, to, label]) => [label, to])
   const settingsVersion = async () => Number((await db`select version from rsc_versions where name like '%settings'`)[0]?.version ?? 0)
   // it frames every page: leave none for the tests after
   afterAll(async () => void (await setLook(DEFAULTS, owner)))
@@ -798,7 +799,7 @@ describe('the menu and footer', () => {
     expect(await app.markup('/')).not.toContain('<header class="site-header')
     await savePage(page.id, 4, draft('menu/after', 'Moving'), owner)
     expect(await menu()).toEqual([['Moving', '/menu/after']])
-    await deletePage(page.id)
+    await deletePage(page.id, owner)
     expect(await menu()).toEqual([])
   })
 
@@ -1036,13 +1037,12 @@ describe('earlier versions', () => {
     const page = await made('gone', 'One')
     await savePage(page.id, 1, draft('gone', 'Two'), owner)
     await keepForLater(page.id, 2, draft('gone', 'Three'), owner)
-    await deletePage(page.id)
+    await deletePage(page.id, owner)
     expect(await db`select 1 from page_versions where page_id = ${page.id} union all select 1 from waiting where page_id = ${page.id}`).toHaveLength(0)
   })
 })
 
 describe('site settings that wait, and earlier ones', () => {
-  const look = (changes: Partial<Look> = {}): Look => ({ ...DEFAULTS, ...changes })
   const stale = { refused: expect.stringContaining('saved somewhere else') }
   const at = async () => (await lookNow()).version
   // each starts from the template's look with nothing waiting and nothing kept
@@ -1168,6 +1168,64 @@ describe('duplicating a page', () => {
     expect(await copyPage(page.id, { title: 'Again', slug: 'launch-two' })).toMatchObject({ field: 'slug' })
     expect(await copyPage(page.id, { title: 'Again', slug: 'admin' })).toMatchObject({ field: 'slug' })
     expect(await copyPage('00000000-0000-0000-0000-000000000000', { title: 'Again', slug: 'fresh' })).toMatchObject({ refused: expect.stringContaining('deleted') })
+  })
+})
+
+describe('deleted pages', () => {
+  const get = async (to: string) => (await app.fetch(to, { headers: signedIn() })).text()
+
+  test('one leaves the site at once, and comes back as it was: its menu link, dates, waiting changes and history', async () => {
+    const page = await made('gone/one', 'First words')
+    await setLook(look({ menu: [link('Gone', page.id)] }), owner)
+    await savePage(page.id, 1, { ...draft('gone/one', 'Second words'), css: '.gone{color:red}', noindex: true, unpublishAt: at(3_600_000) }, owner)
+    await keepForLater(page.id, 2, { ...draft('gone/one', 'Waiting words'), css: '.gone{color:red}' }, owner)
+    const [history, held] = [await earlierVersions(page.id), await waitingFor(page.id)]
+    const [before] = await db`select * from pages where id = ${page.id}`
+
+    await deletePage(page.id, { ...member, name: 'Grace' })
+    expect((await app.fetch('/gone/one')).status).toBe(404)
+    expect(links(part(await app.markup('/'), 'nav'))).toEqual([])
+    expect(await savePage(page.id, 3, draft('gone/one', 'From an open editor'), owner)).toMatchObject({ refused: expect.stringContaining('deleted') })
+    const list = await get('/admin/deleted')
+    expect(list).toContain('/gone/one')
+    expect(list).toContain('Grace')
+
+    expect(await restorePage(page.id, 'gone/one')).toMatchObject({ page: { id: page.id, slug: 'gone/one' } })
+    const [after] = await db`select * from pages where id = ${page.id}`
+    expect(after).toEqual({ ...before, version: before.version + 1 })
+    expect(await app.markup('/gone/one')).toContain('Second words')
+    expect(links(part(await app.markup('/'), 'nav'))).toEqual([['Gone', '/gone/one']])
+    expect(await earlierVersions(page.id)).toEqual(history)
+    expect(await waitingFor(page.id)).toEqual(held)
+    expect(await get('/admin/deleted')).not.toContain('/gone/one')
+    expect(await restorePage(page.id, 'gone/one')).toMatchObject({ refused: expect.stringContaining('no longer kept') })
+    await setLook(DEFAULTS, owner)
+  })
+
+  test('its address is free, so it may need another; what waited moves with it', async () => {
+    const page = await made('gone/two', 'Old two')
+    await keepForLater(page.id, 1, draft('gone/two', 'Waiting two'), owner)
+    await deletePage(page.id, owner)
+    const taker = await made('gone/two', 'New two')
+
+    expect(await restorePage(page.id, 'gone/two')).toMatchObject({ field: 'slug', refused: expect.stringContaining('/gone/two') })
+    expect(await restorePage(page.id, 'admin/two')).toMatchObject({ field: 'slug' })
+    expect(await restorePage(page.id, 'gone/two-again')).toMatchObject({ page: { slug: 'gone/two-again' } })
+    expect(await app.markup('/gone/two')).toContain('New two')
+    expect(await app.markup('/gone/two-again')).toContain('Old two')
+    expect(await waitingFor(page.id)).toMatchObject({ draft: { slug: 'gone/two-again', title: 'Waiting two' } })
+    await deletePage(taker.id, owner)
+  })
+
+  test('after its days it is neither listed nor restored, and the next delete clears it', async () => {
+    const [old, next] = [await made('gone/old', 'Old one'), await made('gone/next', 'Next one')]
+    await deletePage(old.id, owner)
+    await db`update deleted_pages set created_at = now() - make_interval(days => ${DAYS_KEPT}) where id = ${old.id}`
+    expect(await get('/admin/deleted')).not.toContain('/gone/old')
+    expect(await restorePage(old.id, 'gone/old')).toMatchObject({ refused: expect.stringContaining('no longer kept') })
+    await deletePage(next.id, owner)
+    expect(await db`select 1 from deleted_pages where id = ${old.id}`).toHaveLength(0)
+    expect(await db`select 1 from deleted_pages where id = ${next.id}`).toHaveLength(1)
   })
 })
 
