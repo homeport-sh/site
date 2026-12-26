@@ -49,6 +49,12 @@ that edit it, what it starts as, and `draw`, a server component. It can be
 async and read the database. Nothing else changes: the editor, the site and
 the save all read that list.
 
+## Photos
+
+`/admin/photos` adds several at once, from the phone they are on: open it
+there and sign in. A JPEG or PNG is shrunk in the browser, which also removes
+where it was taken; each goes straight to the bucket and is then under Images.
+
 ## Site settings
 
 `/admin/settings` sets how every page looks and the card a shared link shows:

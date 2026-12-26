@@ -206,7 +206,7 @@ describe('a page', () => {
 describe('the admin', () => {
   const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/settings']
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings']
   }
 
   test('is closed without homeport saying who it is, on every page', async () => {
@@ -244,6 +244,7 @@ describe('the admin', () => {
         ['/admin/signups/export', 'Email'],
         ['/admin/messages', 'Messages'],
         ['/admin/messages/export', 'Message'],
+        ['/admin/photos', 'Photos need public storage'],
         ['/admin/settings', 'Custom CSS'],
       ]) {
         const res = await app.fetch(at, { headers })
