@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import { notFound } from '@rsc-kit/core/not-found'
 import { currentUser } from '@/auth'
 import { Drawn, specs } from '@/blocks'
-import { drawingKey } from '@/blocks/spec'
+import { drawingKey, toEdit } from '@/blocks/spec'
 import { Editor } from '@/editor/editor'
 import { pageById } from '@/site/pages'
 import { siteCss, siteSettings } from '@/site/settings'
@@ -35,7 +35,8 @@ async function Loaded({ params }: Props) {
   const draft = { ...draftOf(page), ...held?.draft }
 
   const kinds = specs()
-  const drawn = [...draft.content, ...Object.entries(kinds).map(([type, { start }]) => ({ type, props: start }))]
+  const content = toEdit(kinds, draft.content)
+  const drawn = [...content, ...Object.entries(kinds).map(([type, { start }]) => ({ type, props: start }))]
     .filter(({ type }) => Object.hasOwn(kinds, type))
     .map(({ type, props }) => ({ key: drawingKey(type, kinds[type], props), ui: <Drawn type={type} props={props} /> }))
 
@@ -44,7 +45,7 @@ async function Loaded({ params }: Props) {
   const preview = { css: siteCss(look), scheme: look.scheme, logo: look.logo }
   return (
     <Editor
-      page={{ ...rest, id: page.id, version: page.version, publishAt: iso(publishAt), unpublishAt: iso(unpublishAt) }}
+      page={{ ...rest, content, id: page.id, version: page.version, publishAt: iso(publishAt), unpublishAt: iso(unpublishAt) }}
       live={{ slug: page.slug, published: page.published }}
       waiting={!!held}
       kinds={kinds}
