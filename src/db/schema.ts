@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import type { Content } from '@/blocks/spec'
 import type { Look, SiteLink } from '@/site/look-options'
+import type { KeptPage, KeptVersion, KeptWaiting } from '@/site/deleted'
 import type { KeptDraft } from '@/site/waiting'
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -62,6 +63,26 @@ export const pageVersions = pgTable(
     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('page_versions_page').on(t.pageId, t.version)],
+)
+
+/** A deleted page and all that went with it, to restore for a while (src/site/deleted.ts). */
+export const deletedPages = pgTable(
+  'deleted_pages',
+  {
+    /** The page's own, so links to it work again once it is back. */
+    id: uuid('id').primaryKey(),
+    title: text('title').notNull(),
+    slug: text('slug').notNull(),
+    page: jsonb('page').$type<KeptPage>().notNull(),
+    /** The changes that waited, if any. */
+    waiting: jsonb('waiting').$type<KeptWaiting>(),
+    versions: jsonb('versions').$type<KeptVersion[]>().notNull(),
+    /** The name of who deleted it. */
+    by: text('by').notNull(),
+    /** When it was deleted. */
+    createdAt: createdAt(),
+  },
+  (t) => [index('deleted_pages_when').on(t.createdAt)],
 )
 
 /** One email from a sign-up block. An address is kept once, lowercased. */
@@ -162,6 +183,8 @@ export const rscVersions = pgTable('rsc_versions', {
 })
 
 export type Page = typeof pages.$inferSelect
+/** A deleted page as its list shows it. */
+export type DeletedPage = Pick<typeof deletedPages.$inferSelect, 'id' | 'title' | 'slug' | 'by' | 'createdAt'>
 export type Signup = typeof signups.$inferSelect
 export type Message = typeof messages.$inferSelect
 export type Image = typeof images.$inferSelect
