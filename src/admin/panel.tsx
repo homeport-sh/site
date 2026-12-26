@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm'
-import { FileText, Image as ImageIcon, Inbox, Mail, Palette, Trash2 } from 'lucide-react'
+import { Copy, FileText, Image as ImageIcon, Inbox, Mail, Palette, Trash2, Undo2 } from 'lucide-react'
 import * as z from 'zod'
 import { fieldErrors, refuse } from '@rsc-kit/core/action'
 import Link from '@rsc-kit/core/Link'
@@ -29,14 +29,6 @@ const editorOf = (page: Page) => `/admin/pages/${page.id}` as const
 // A page added later is an About or a Services more often than a second home: blank until another is picked.
 const layoutNames: [Layout, ...Layout[]] = ['blank', ...(Object.keys(layouts) as Layout[]).filter((name) => name !== 'blank')]
 
-/** Deletes pages, as whoever is signed in. */
-async function deletePages(gone: ListedPage[]): Promise<void> {
-  const user = await currentUser()
-  if (!user) refuse('Sign in again to delete.')
-  for (const { id } of gone) await deletePage(id, user)
-}
-const KEPT = `can be restored from Deleted pages for ${DAYS_KEPT} days.`
-
 // A new page is named and given a layout here; its edit page is the visual
 // editor (src/app/admin/pages/[id]/page.tsx), which wins over the panel's.
 type ListedPage = Page & { waiting?: boolean }
@@ -60,7 +52,7 @@ const pagesResource = defineResource<ListedPage>()({
   form: z.object({
     title: z.string().trim().min(1).max(200),
     slug: z.string().trim().min(1).max(200),
-    layout: z.enum(layoutNames),
+    layout: z.enum(layoutNames).default('blank'),
   }),
   fields: {
     slug: { label: 'Address', description: 'Without the leading slash: about, or pricing/teams. home is the front page.' },
@@ -70,6 +62,7 @@ const pagesResource = defineResource<ListedPage>()({
   rowActions: [
     {
       name: 'duplicate',
+      icon: Copy,
       label: 'Duplicate',
       input: z.object({ title: z.string().trim().min(1).max(200), slug: z.string().trim().min(1).max(200) }),
       fields: { slug: { label: 'Address', description: 'Without the leading slash. The copy starts unpublished.' } },
@@ -81,11 +74,8 @@ const pagesResource = defineResource<ListedPage>()({
         return `Copied to ${addressOf(copy.page.slug)}, unpublished.`
       },
     },
-    { name: 'remove', label: 'Delete', destructive: true, confirm: `It leaves the site now, and ${KEPT}`, done: 'deleted', run: (row: ListedPage) => deletePages([row]) },
   ],
-  bulkActions: [{ name: 'remove', label: 'Delete', destructive: true, confirm: `They leave the site now, and ${KEPT}`, done: 'deleted', run: deletePages }],
-  // press's own Delete says that it is for good: the ones above say what happens
-  can: { delete: false },
+  deleteConfirm: `Off the site now, and in Deleted pages for ${DAYS_KEPT} days if you want it back.`,
   source: {
     ...pageRows,
     async list(query) {
@@ -107,7 +97,11 @@ const pagesResource = defineResource<ListedPage>()({
       // its CSS as it is: renaming a page changes nothing else
       return saved(await savePage(id, page.version, { ...page, title, slug }, user))
     },
-    delete: () => Promise.reject(new Error('pages are deleted by the actions above')),
+    delete: async (id) => {
+      const user = await currentUser()
+      if (!user) refuse('Sign in again to delete.')
+      await deletePage(id, user)
+    },
   },
 })
 
@@ -131,6 +125,7 @@ const deletedResource = defineResource<DeletedPage>()({
   rowActions: [
     {
       name: 'restore',
+      icon: Undo2,
       label: 'Restore',
       input: z.object({ slug: z.string().trim().min(1).max(200) }),
       fields: { slug: { label: 'Address', description: 'Without the leading slash. Change it if another page is there now.' } },

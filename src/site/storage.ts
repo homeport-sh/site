@@ -1,6 +1,7 @@
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3'
 import { ActionValidationError } from '@rsc-kit/core/action'
-import { acceptsStored, sniff, type Storage } from '@rsc-kit/press'
+import { acceptsStored, sniff } from '@rsc-kit/core/file-type'
+import type { Storage } from '@rsc-kit/press'
 import { env } from '@/env'
 
 // Images go straight from the browser to the bucket, under rsc-tmp/ - which
