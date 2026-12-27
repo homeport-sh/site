@@ -212,7 +212,7 @@ describe('a page', () => {
 describe('the admin', () => {
   const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/deleted', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings', '/admin/connect']
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/deleted', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings']
   }
 
   test('is closed without homeport saying who it is, on every page', async () => {
@@ -252,7 +252,6 @@ describe('the admin', () => {
         ['/admin/messages/export', 'Message'],
         ['/admin/photos', 'Photos need public storage'],
         ['/admin/settings', 'Custom CSS'],
-        ['/admin/connect', 'Connect Claude'],
       ]) {
         const res = await app.fetch(at, { headers })
         expect([at, res.status]).toEqual([at, 200])
@@ -260,6 +259,9 @@ describe('the admin', () => {
       }
     }
     expect((await app.fetch('/admin/pages/nothing', { headers: signedIn() })).status).toBe(404)
+    // an AI app is connected on homeport, for every site of the workspace
+    expect(await (await app.fetch('/admin', { headers: signedIn() })).text()).toContain('href="https://app.homeport.sh/?go=ai-apps"')
+    expect((await app.fetch('/admin/connect', { headers: signedIn() })).status).toBe(404)
   })
 
   test('a page added later starts blank until another start is picked', async () => {
