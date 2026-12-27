@@ -222,10 +222,10 @@ export const panel = definePanel({
   path: '/admin',
   title: env.SITE_TITLE ?? 'Site',
   resources: [pagesResource, signupsResource, messagesResource, imagesResource, deletedResource],
-  // src/app/admin/settings and src/app/admin/connect
+  // src/app/admin/settings, and where homeport connects an AI app to this site (src/mcp)
   nav: [
     { label: 'Site settings', href: 'settings', icon: Palette },
-    { label: 'Connect your AI', href: 'connect', icon: Sparkles },
+    { label: 'Connect your AI', href: 'https://app.homeport.sh/?go=ai-apps', icon: Sparkles },
   ],
   theme: shadcn,
   authorize: async () => !!(await currentUser()),

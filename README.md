@@ -17,8 +17,8 @@ stay where they are.
   homeport team alone: `protect: [/admin]` in homeport.yaml. homeport signs
   you in and tells the app who you are (`Homeport-User`); there is no
   password of the app's own. Taking someone off the team shuts them out.
-- `/mcp`: where a team member's own AI app works on the site, once they connect
-  it. Also under `protect:`.
+- `/mcp`: where homeport passes on what a team member's own AI app does to the
+  site, once they connect it there. Also under `protect:`.
 - `./app migrate` creates the tables and, the first time, the first pages;
   homeport runs it before each release.
 
@@ -46,14 +46,14 @@ from it.
 
 ### Connect your AI
 
-`/admin/connect` connects Claude, or another AI app that takes a connector
-address, to the site. It can read the pages, make new ones, change text,
-blocks, CSS, the menu and the look, and copy in a picture from a public web
-address. Everything it changes waits, like **Save for later**: a person looks
+**AI apps** in the homeport dashboard connects Claude or ChatGPT to your
+workspace, this site included; the admin's menu links there. It can read the
+pages, make new ones, change text, blocks, CSS, the menu and the look, and
+copy in a picture from a public web address. Everything it changes waits, like **Save for later**: a person looks
 at the preview and presses **Put live**. It has no way to put a page live,
 delete anything, or read messages and sign-ups, and custom CSS stays the
-owner's. homeport signs the person in and gives the AI app its key;
-**Disconnect** is in the app's Settings there.
+owner's. homeport passes each call on to `/mcp` with a key good for a minute,
+as the person who connected it.
 
 The tools are in `src/mcp/server.ts`. They call what the editor calls, so a new
 block is there for the AI as soon as it is in `src/blocks/index.tsx`.
