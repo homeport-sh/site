@@ -93,7 +93,7 @@ function site(user: Member, base: string): McpServer {
 
   server.registerTool(
     'site_overview',
-    { title: 'Look over the site', description: 'The site’s pages, its look and menu, and the blocks a page can be made of. Start here.', annotations: looks },
+    { title: 'Look over the site', description: 'The site’s pages, its look and menu, and the blocks a page can be made of.', annotations: looks },
     async () => {
       // the version before what waits, as in read_page
       const [pages, now] = await Promise.all([pagesToLink(), lookNow()])
@@ -149,7 +149,7 @@ function site(user: Member, base: string): McpServer {
     'create_page',
     {
       title: 'Create a page',
-      description: 'Makes a new page. Visitors do not see it until the person puts it live. To have it in the menu, add its id there with change_look.',
+      description: 'Makes a new page. Visitors do not see it until the person puts it live. It is in the menu once the menu has its id.',
       inputSchema: z.object({ title, address, description: description.optional(), shareImage: shareImage.optional(), css: pageCss.optional(), blocks: blockList }),
       annotations: changes,
     },
