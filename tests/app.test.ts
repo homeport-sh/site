@@ -1364,9 +1364,13 @@ describe("a member's own AI app, at /mcp", () => {
 
   test('can look and suggest: no tool puts live, deletes, or reads what visitors sent', async () => {
     const { result } = await message(await post({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, signedIn(ada)))
-    const tools: { name: string; title?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[] = result.tools
+    const tools: { name: string; title?: string; description: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[] = result.tools
     expect(tools.map(({ name }) => name)).toEqual(['site_overview', 'read_page', 'create_page', 'change_page', 'change_look', 'list_pictures', 'add_picture'])
-    for (const { name, title, annotations } of tools) {
+    // A description says what the tool does: AI apps' directories take none
+    // that say how to behave, or that send the model to another tool.
+    const names = tools.map(({ name }) => name)
+    for (const { name, title, description, annotations } of tools) {
+      expect([name, ['Start here', ...names].filter((not) => description.includes(not))]).toEqual([name, []])
       expect([name, !!title, annotations?.readOnlyHint === true || annotations?.destructiveHint === false]).toEqual([name, true, true])
     }
   })
