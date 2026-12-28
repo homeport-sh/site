@@ -13,6 +13,7 @@ import { drawingKey, toEdit } from '../src/blocks/spec'
 import { notices } from './preload'
 import { dropDraft, keepDraft, readDraft } from '../src/editor/draft'
 import { fitted } from '../src/editor/shrink'
+import { importNow, lookOver, publishBrought, resumeImport, runImport, slugFor, startImport, stopImport, type Outside } from '../src/import/run'
 import { href, imageSrc } from '../src/lib/href'
 import { DAYS_KEPT, deletePage, restorePage } from '../src/site/deleted'
 import { deleteImage } from '../src/site/images'
@@ -22,6 +23,7 @@ import { bucketOf, copyPicture, keepPicture } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { copyPage, createPage, savePage, slugRefusal, statusOf } from '../src/site/pages'
 import { listed, removeRedirect, saveRedirect } from '../src/site/redirects'
+import { drain } from '../src/site/drain'
 import { runSchedule } from '../src/site/schedule'
 import { bringBack, discardWaiting, earlierVersion, earlierVersions, keepForLater, putLive, waitingFor } from '../src/site/waiting'
 import { bringLookBack, discardLook, earlierLook, earlierLooks, keepLookForLater, putLookLive, waitingLook } from '../src/site/waiting-look'
@@ -818,10 +820,10 @@ describe('the menu and footer', () => {
     if (!('page' in soon)) throw new Error(soon.refused)
     await setLook(look({ footerLinks: [link('Soon', soon.page.id)] }), owner)
     expect(await app.markup('/')).not.toContain('/menu/soon')
-    await runSchedule({ log: () => {} })
+    await runSchedule()
     const version = await settingsVersion()
     await Bun.sleep(1_600)
-    await runSchedule({ log: () => {} })
+    await runSchedule()
     expect(await settingsVersion()).toBeGreaterThan(version)
     expect(links(part(await app.markup('/'), 'footer'))).toEqual([['Soon', '/menu/soon']])
   })
@@ -866,28 +868,28 @@ describe('publishing on a date', () => {
   })
 
   test("the drain shows a page whose date came, with no save, and tells homeport the next date", async () => {
-    await runSchedule({ log: () => {} }) // up to now: what the tests before made
+    await runSchedule() // up to now: what the tests before made
     const soon = await createPage(dated('dates/soon', at(1_500)))
     if (!('page' in soon)) throw new Error(soon.refused)
     const later = at(7_200_000)
     await createPage(dated('dates/later', later))
     expect((await app.fetch('/dates/soon')).status).toBe(404)
 
-    const lines: string[] = []
-    let counts = await runSchedule({ log: (line) => lines.push(line) })
+    let counts = await runSchedule()
     expect(counts.processed).toBe(0)
     expect(counts.nextDue).toBe(Math.floor(soon.page.publishAt!.getTime() / 1000))
 
     await Bun.sleep(1_600)
-    counts = await runSchedule({ log: (line) => lines.push(line) })
-    expect(counts).toMatchObject({ processed: 1, failed: 0, waiting: 0 })
-    expect(lines.at(-1)).toMatch(/^homeport-queue: processed=1 failed=0 waiting=0 next_due=\d+$/)
+    const lines: string[] = []
+    await drain({ log: (line) => lines.push(line) })
+    expect(lines).toEqual([expect.stringMatching(/^homeport-queue: processed=1 failed=0 waiting=0 next_due=\d+$/)])
+    counts = await runSchedule()
     expect(await app.markup('/dates/soon')).toContain('dates/soon')
     // the page ending in an hour (the first test) comes before the one starting in two
     expect(counts.nextDue).toBeLessThan(Math.floor(later.getTime() / 1000))
 
     // each date is acted on once
-    expect((await runSchedule({ log: () => {} })).processed).toBe(0)
+    expect((await runSchedule()).processed).toBe(0)
   })
 
   test('the admin says which pages show, wait for their date, have ended, or are drafts', () => {
@@ -1367,7 +1369,7 @@ describe('the blog', () => {
     if (!('page' in soon)) throw new Error(soon.refused)
     expect(listed(await app.markup('/blog'))).not.toContain('blog/post-30')
     await Bun.sleep(1_600)
-    await runSchedule({ log: () => {} })
+    await runSchedule()
     expect(listed(await app.markup('/blog'))[0]).toBe('blog/post-30')
   })
 
@@ -1585,5 +1587,221 @@ describe('a picture copied from an address', () => {
 
   test('what is not a picture is not kept, whatever it says it is', async () => {
     for (const text of ['<svg xmlns="http://www.w3.org/2000/svg"/>', '<html>', '']) expect(await keepPicture(new TextEncoder().encode(text))).toBeNull()
+  })
+})
+
+describe('moving from WordPress', () => {
+  interface Old {
+    id: number
+    slug: string
+    link?: string
+    title?: string
+    html?: string
+    protected?: boolean
+    picture?: string
+    date?: string
+  }
+  const root = 'https://old.example'
+  /** A WordPress site of these, answering as WordPress does. */
+  function oldSite({ posts = [], pages = [], broken = [], site = {} }: { posts?: Old[]; pages?: Old[]; broken?: number[]; site?: object }) {
+    const asked: string[] = []
+    const state = { up: true }
+    const get: Outside['get'] = async (address) => {
+      asked.push(address)
+      const url = new URL(address)
+      if (!state.up) return new Response('busy', { status: 503 })
+      if (url.pathname === '/') return new Response(`<link rel="https://api.w.org/" href="${root}/wp-json/" />`)
+      if (url.pathname === '/wp-json/') return Response.json({ name: 'Old &amp; Co', home: root, site_logo: 0, site_icon_url: '', ...site })
+      const all = { '/wp-json/wp/v2/posts': posts, '/wp-json/wp/v2/pages': pages }[url.pathname]
+      if (!all) return Response.json({ code: 'rest_no_route' }, { status: 404 })
+      const only = url.searchParams.get('include')?.split(',').map(Number)
+      if (only?.some((id) => broken.includes(id))) return new Response('<b>Fatal error</b>', { status: 500 })
+      const per = Number(url.searchParams.get('per_page'))
+      const page = Number(url.searchParams.get('page') ?? 1)
+      const found = all.filter(({ id }) => !only || only.includes(id))
+      return Response.json(
+        found.slice((page - 1) * per, page * per).map((it) => ({
+          id: it.id,
+          slug: it.slug,
+          link: it.link ?? `${root}/${it.slug}/`,
+          title: { rendered: it.title ?? it.slug },
+          date_gmt: it.date ?? '2020-05-01T10:00:00',
+          excerpt: { rendered: '<p>In short [&hellip;]</p>' },
+          content: { rendered: it.html ?? `<p>Text of ${it.slug}</p>`, protected: it.protected ?? false },
+          ...(it.picture && { _embedded: { 'wp:featuredmedia': [{ source_url: it.picture }] } }),
+        })),
+        { headers: { 'x-wp-total': String(all.length), 'x-wp-totalpages': String(Math.ceil(all.length / per)) } },
+      )
+    }
+    const copied: string[] = []
+    const copy: Outside['copy'] = async (from) => (copied.push(from), { url: `https://bucket.example/uploads/${crypto.randomUUID()}` })
+    return { get, copy, asked, copied, state }
+  }
+  const soon = () => new Date(Date.now() + 60_000)
+  const run = (it: ReturnType<typeof oldSite>, until = soon()) => runImport(until, { get: it.get, copy: it.copy, waits: [], gap: 0 })
+  async function begin(it: ReturnType<typeof oldSite>, kinds: ('post' | 'page')[] = ['post', 'page']) {
+    const started = await startImport('old.example', kinds, owner, it.get)
+    if ('refused' in started) throw new Error(started.refused)
+    return started.id
+  }
+  beforeEach(async () => {
+    await db`delete from imports`
+    await db`delete from pages where slug like 'blog/wp-%' or slug like 'wp-%' or slug like 'old-%'`
+  })
+
+  test('says what is there before anything is brought', async () => {
+    const it = oldSite({ posts: [{ id: 1, slug: 'wp-a' }], pages: [] })
+    expect(await lookOver('old.example', it.get)).toMatchObject({ site: { name: 'Old & Co', home: root }, found: { post: 1, page: 0 } })
+    expect(await lookOver('old.example', async () => new Response('<h1>Hi</h1>'))).toEqual({ refused: 'This doesn’t look like a WordPress site. Check the address.' })
+    expect(await lookOver('old.example', async () => Response.json({}, { status: 401 }))).toMatchObject({ refused: expect.stringContaining('asks for a sign-in') })
+    expect(await lookOver('http://127.0.0.1/')).toMatchObject({ refused: expect.stringContaining('public https address') })
+  })
+
+  test('brings posts and pages as drafts, with dates, pictures, links and old addresses; publishing shows them', async () => {
+    const it = oldSite({
+      posts: [
+        { id: 7, slug: 'wp-hello', link: `${root}/2020/05/wp-hello/`, title: 'Hello &#8220;you&#8221;', picture: 'http://old.example/up/card.jpg', html: `<p>See <a href="${root}/wp-about/">us</a></p><img src="${root}/up/in.jpg"><img src="${root}/up/card.jpg">` },
+        { id: 8, slug: 'wp-secret', protected: true, html: '' },
+      ],
+      pages: [{ id: 2, slug: 'wp-about' }, { id: 3, slug: 'wp-team', link: `${root}/wp-about/wp-team/` }],
+    })
+    const id = await begin(it)
+    expect(await run(it)).toEqual({ processed: 4, waiting: 0 })
+    const now = await importNow()
+    expect(now).toMatchObject({ state: 'done', name: 'Old & Co', brought: { post: 1, page: 2 }, drafts: { post: 1, page: 2 } })
+    expect(now!.look.map(({ title, state, notes }) => [title, state, notes])).toEqual([['wp-secret', 'skipped', ['It has a password on the old site.']]])
+
+    const [post] = await db`select * from pages where slug = 'blog/wp-hello'`
+    expect(post).toMatchObject({ title: 'Hello “you”', description: 'In short…', published: false })
+    expect(post.share_image).toStartWith('https://bucket.example/')
+    expect(post.publish_at.toISOString()).toBe('2020-05-01T10:00:00.000Z')
+    expect(check(post.content)).toEqual({ content: post.content })
+    expect(JSON.stringify(post.content)).toContain('href=\\"/wp-about\\"')
+    // the picture in the text and on the card is one copy
+    expect(it.copied.sort()).toEqual([`${root}/up/card.jpg`, `${root}/up/in.jpg`])
+    expect(JSON.stringify(post.content)).toContain(post.share_image)
+    expect(await db`select slug from pages where slug like 'wp-about%' order by slug`).toEqual([{ slug: 'wp-about' }, { slug: 'wp-about/wp-team' }])
+
+    // nobody sees a draft, by its old address either
+    expect((await app.fetch('/blog/wp-hello')).status).toBe(404)
+    expect((await app.fetch('/2020/05/wp-hello')).status).toBe(404)
+    expect(await publishBrought(id, 'post')).toBe(1)
+    expect(await app.markup('/blog/wp-hello')).toContain('Hello “you”')
+    expect(await goes('/2020/05/WP-Hello')).toEqual([308, '/blog/wp-hello'])
+    // listed by its old date: after the newer ones
+    expect(await app.markup('/blog')).not.toContain('blog/wp-hello')
+    expect(await app.markup('/blog?page=2')).toContain('blog/wp-hello')
+    expect((await app.fetch('/wp-about')).status).toBe(404)
+    expect(await publishBrought(id, 'page')).toBe(2)
+    expect(await publishBrought(id, 'page')).toBe(0)
+    expect(await app.markup('/wp-about')).toContain('Text of wp-about')
+  })
+
+  test('a page here keeps its address: the old site gets one beside it', async () => {
+    await made('wp-taken', 'Mine')
+    const it = oldSite({ pages: [{ id: 1, slug: 'wp-taken' }, { id: 2, slug: 'wp-front', link: `${root}/` }] })
+    await begin(it)
+    await run(it)
+    expect(await db`select title, slug from pages where slug like 'wp-taken%' or slug like 'old-%' order by slug`).toEqual([
+      { title: 'wp-front', slug: 'old-home' },
+      { title: 'Mine', slug: 'wp-taken' },
+      { title: 'wp-taken', slug: 'wp-taken-2' },
+    ])
+    expect(await app.markup('/wp-taken')).toContain('Mine')
+  })
+
+  test('goes on where it was, lists past a hundred, and makes nothing twice', async () => {
+    const it = oldSite({ posts: Array.from({ length: 130 }, (_, i) => ({ id: i + 1, slug: `wp-n${i + 1}` })) })
+    await begin(it)
+    expect(await run(it, new Date(0))).toEqual({ processed: 0, waiting: 1 })
+    let more = 0
+    for (let waiting = 1; waiting > 0; more++) ({ waiting } = await run(it, new Date(Date.now() + 60)))
+    expect(more).toBeGreaterThan(1)
+    expect((await importNow())!.brought.post).toBe(130)
+    // again: only what is new, over nothing that was changed or deleted here
+    await db`delete from pages where slug = 'blog/wp-n5'`
+    it.asked.length = 0
+    await begin(it)
+    expect(await run(it)).toEqual({ processed: 0, waiting: 0 })
+    expect(it.asked.filter((url) => url.includes('include='))).toEqual([])
+    expect(await db`select count(*)::int as n from pages where slug like 'blog/wp-n%'`).toEqual([{ n: 129 }])
+  })
+
+  test('one post the old site fails on does not hold up the others', async () => {
+    const it = oldSite({ posts: [1, 2, 3].map((id) => ({ id, slug: `wp-b${id}` })), broken: [2] })
+    await begin(it)
+    expect(await run(it)).toEqual({ processed: 3, waiting: 0 })
+    expect(await importNow()).toMatchObject({ state: 'done', brought: { post: 2 }, look: [{ title: 'wp-b2', state: 'failed', notes: ['The old site answered with an error (500).'] }] })
+  })
+
+  test('an old site that stops answering stops the import, which goes on when asked', async () => {
+    const it = oldSite({ posts: [{ id: 1, slug: 'wp-late' }] })
+    const id = await begin(it)
+    it.state.up = false
+    expect(await run(it)).toEqual({ processed: 0, waiting: 0 })
+    expect(await importNow()).toMatchObject({ state: 'stopped', problem: 'The old site answered with an error (503).' })
+    it.state.up = true
+    expect(await run(it)).toEqual({ processed: 0, waiting: 0 })
+    await resumeImport(id)
+    expect(await run(it)).toEqual({ processed: 1, waiting: 0 })
+    expect(await importNow()).toMatchObject({ state: 'done', problem: '' })
+  })
+
+  test('an old site that asks for fewer pictures at once is waited for, and none is lost', async () => {
+    const pictures = Array.from({ length: 6 }, (_, i) => `${root}/up/busy-${i}.jpg`)
+    const it = oldSite({ posts: [{ id: 1, slug: 'wp-pictures', html: pictures.map((src) => `<img src="${src}">`).join('') }] })
+    // two, and then no more until it has rested
+    let given = 0
+    let rested = 0
+    const copy: Outside['copy'] = async (src) => {
+      if (Date.now() < rested) return { refused: 'busy', busy: true }
+      if (++given % 3 === 0) return (rested = Date.now() + 15), { refused: 'busy', busy: true }
+      return it.copy(src)
+    }
+    await begin(it)
+    // out of time while waiting: the post still waits, with the pictures it has
+    expect(await runImport(new Date(Date.now() + 40), { get: it.get, copy, waits: [60, 60, 60], gap: 1 })).toEqual({ processed: 0, waiting: 1 })
+    expect(await db`select count(*)::int as n from images where source like ${`${root}/up/busy-%`}`).toEqual([{ n: 2 }])
+    expect(await runImport(soon(), { get: it.get, copy, waits: [20, 20, 20, 20, 20, 20], gap: 1 })).toEqual({ processed: 1, waiting: 0 })
+    expect((await importNow())!.look).toEqual([])
+    expect(it.copied.toSorted()).toEqual(pictures)
+  })
+
+  test('one runs at a time, and stopping it stops it', async () => {
+    const it = oldSite({ posts: [{ id: 1, slug: 'wp-one' }] })
+    const id = await begin(it)
+    const other = oldSite({ posts: [{ id: 1, slug: 'wp-two' }], site: { home: 'https://other.example' } })
+    expect(await startImport('other.example', ['post'], owner, other.get)).toEqual({ refused: 'Another import is running. Wait for it, or stop it.' })
+    await stopImport(id)
+    expect(await run(it)).toEqual({ processed: 0, waiting: 0 })
+    expect((await importNow())!.brought.post).toBe(0)
+  })
+
+  test('offers its logo and icon where the site has none, waiting for the owner', async () => {
+    await db`delete from look_waiting`
+    await setLook(look(), owner)
+    const it = oldSite({ posts: [{ id: 1, slug: 'wp-look' }], site: { site_icon_url: `${root}/icon.png` } })
+    await begin(it)
+    await run(it)
+    expect((await importNow())!.offered).toBe(true)
+    expect((await waitingLook())!.look.favicon).toStartWith('https://bucket.example/')
+    expect((await lookNow()).look.favicon).toBe('')
+    await db`delete from look_waiting`
+  })
+
+  test('addresses: letters, sites in a folder, and those without tidy ones', () => {
+    const at = (kind: 'post' | 'page', link: string, slug: string, home = root) => slugFor(kind, home, { link, slug, id: 9 })
+    expect(at('post', `${root}/caf%C3%A9/`, 'caf%c3%a9')).toBe('blog/cafe')
+    expect(at('post', `${root}/x/`, '%e4%bd%a0%e5%a5%bd')).toBe('blog/post-9')
+    expect(at('page', `${root}/shop/About_Us/`, 'about_us', `${root}/shop`)).toBe('about-us')
+    expect(at('page', `${root}/?page_id=9`, 'plain')).toBe('plain')
+    expect(at('page', `${root}/admin/x/`, 'x')).toBe('old-admin/x')
+  })
+
+  test('its page is the team’s, and says what a move needs', async () => {
+    expect((await app.fetch('/admin/import')).status).not.toBe(200)
+    const html = await (await app.fetch('/admin/import', { headers: signedIn() })).text()
+    expect(html).toContain('Move from WordPress')
+    expect(html).toContain('need public storage')
   })
 })

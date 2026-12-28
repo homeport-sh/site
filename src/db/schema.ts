@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import type { Content } from '@/blocks/spec'
 import type { Look, SiteLink } from '@/site/look-options'
 import type { KeptPage, KeptVersion, KeptWaiting } from '@/site/deleted'
@@ -118,8 +118,59 @@ export const images = pgTable('images', {
   id: uuid('id').primaryKey().defaultRandom(),
   url: text('url').notNull().unique(),
   name: text('name').notNull(),
+  /** The address an import copied it from, to copy it once. */
+  source: text('source').unique(),
   createdAt: createdAt(),
 })
+
+export type Kind = 'post' | 'page'
+
+/** A WordPress site brought over (src/import): one row for each, however often it is run. */
+export const imports = pgTable(
+  'imports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** The old site's front page. */
+    home: text('home').notNull().unique(),
+    name: text('name').notNull(),
+    /** Where WordPress answers programs: https://example.com/wp-json/. */
+    root: text('root').notNull(),
+    /** Which hundred of each kind to list next; null: all listed, or not wanted. */
+    listing: jsonb('listing').$type<Record<Kind, number | null>>().notNull(),
+    state: text('state').$type<'running' | 'stopped' | 'done'>().notNull().default('running'),
+    /** Why it stopped by itself. */
+    problem: text('problem').notNull().default(''),
+    /** Its logo or icon was left waiting in the site's settings. */
+    offered: boolean('offered').notNull().default(false),
+    /** The name of who started it. */
+    by: text('by').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('imports_one_running').on(t.state).where(sql`${t.state} = 'running'`)],
+)
+
+/** A post or page of the old site, and what became of it. Kept, so a second run brings only what is new. */
+export const importItems = pgTable(
+  'import_items',
+  {
+    importId: uuid('import_id')
+      .notNull()
+      .references(() => imports.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<Kind>().notNull(),
+    /** WordPress's own number for it. */
+    number: integer('number').notNull(),
+    link: text('link').notNull(),
+    title: text('title').notNull(),
+    /** The address it gets here. */
+    slug: text('slug').notNull(),
+    state: text('state').$type<'waiting' | 'done' | 'skipped' | 'failed'>().notNull().default('waiting'),
+    /** The page it became, deleted since or not. */
+    pageId: uuid('page_id'),
+    /** What a person should look at. */
+    notes: jsonb('notes').$type<string[]>().notNull().default([]),
+  },
+  (t) => [primaryKey({ columns: [t.importId, t.kind, t.number] }), index('import_items_state').on(t.importId, t.state)],
+)
 
 /**
  * How the whole site looks and introduces itself: one row, made on the first
@@ -195,6 +246,8 @@ export const rscVersions = pgTable('rsc_versions', {
 export type Page = typeof pages.$inferSelect
 /** A deleted page as its list shows it. */
 export type DeletedPage = Pick<typeof deletedPages.$inferSelect, 'id' | 'title' | 'slug' | 'by' | 'createdAt'>
+export type Import = typeof imports.$inferSelect
+export type ImportItem = typeof importItems.$inferSelect
 export type Redirect = typeof redirects.$inferSelect
 export type Signup = typeof signups.$inferSelect
 export type Message = typeof messages.$inferSelect

@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm'
-import { Copy, CornerDownRight, FileText, Image as ImageIcon, Inbox, Mail, Palette, Sparkles, Trash2, Undo2 } from 'lucide-react'
+import { Copy, CornerDownRight, FileText, Image as ImageIcon, Import, Inbox, Mail, Palette, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import * as z from 'zod'
 import { fieldErrors, refuse } from '@rsc-kit/core/action'
 import Link from '@rsc-kit/core/Link'
@@ -255,9 +255,10 @@ export const panel = definePanel({
   path: '/admin',
   title: env.SITE_TITLE ?? 'Site',
   resources: [pagesResource, signupsResource, messagesResource, imagesResource, redirectsResource, deletedResource],
-  // src/app/admin/settings, and where homeport connects an AI app to this site (src/mcp)
+  // src/app/admin/settings and src/app/admin/import, and where homeport connects an AI app to this site (src/mcp)
   nav: [
     { label: 'Site settings', href: 'settings', icon: Palette },
+    { label: 'Move from WordPress', href: 'import', icon: Import },
     { label: 'Connect your AI', href: 'https://app.homeport.sh/?go=ai-apps', icon: Sparkles },
   ],
   theme: shadcn,

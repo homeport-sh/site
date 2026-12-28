@@ -4,8 +4,8 @@ import { visit } from '@rsc-kit/core/router'
 import { useAction } from '@rsc-kit/core/useAction'
 import type { ActionResult } from '@rsc-kit/core/action'
 
-const quiet = 'rounded-md border px-3 py-1.5 disabled:opacity-60'
-const main = 'rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-60'
+export const quietButton = 'rounded-md border px-3 py-1.5 disabled:opacity-60'
+export const mainButton = 'rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:opacity-60'
 
 /** An action that says why not, or sends the visitor on. `Seen` names what is on screen: changed since, it is refused. */
 type Step<Seen> = (seen: Seen) => Promise<ActionResult<{ refused: string } | undefined>>
@@ -15,7 +15,7 @@ function useStep<Seen>(step: Step<Seen>) {
   return { execute, isPending, said: result?.data?.refused ?? result?.serverError }
 }
 
-const Said = ({ text }: { text?: string }) => (text ? <span role="alert" className="text-destructive">{text}</span> : null)
+export const Said = ({ text }: { text?: string }) => (text ? <span role="alert" className="text-destructive">{text}</span> : null)
 
 /** What to do with changes that wait, a page's or the site settings'. */
 export function WaitingActions<Seen>({ putLive, discard, seen }: { putLive: Step<Seen>; discard: Step<Seen>; seen: Seen }) {
@@ -25,10 +25,10 @@ export function WaitingActions<Seen>({ putLive, discard, seen }: { putLive: Step
   return (
     <>
       <Said text={live.said ?? drop.said} />
-      <button type="button" disabled={busy} onClick={() => drop.execute(seen)} className={quiet}>
+      <button type="button" disabled={busy} onClick={() => drop.execute(seen)} className={quietButton}>
         Discard
       </button>
-      <button type="button" disabled={busy} onClick={() => live.execute(seen)} className={main}>
+      <button type="button" disabled={busy} onClick={() => live.execute(seen)} className={mainButton}>
         Put live
       </button>
     </>
@@ -40,7 +40,7 @@ export function BringBack<Seen>({ bringBack, seen }: { bringBack: Step<Seen>; se
   return (
     <>
       <Said text={said} />
-      <button type="button" disabled={isPending} onClick={() => execute(seen)} className={main}>
+      <button type="button" disabled={isPending} onClick={() => execute(seen)} className={mainButton}>
         Bring it back
       </button>
     </>
