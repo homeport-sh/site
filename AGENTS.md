@@ -1,4 +1,4 @@
-<!-- rsc-kit:start {"version":"0.74.0","host":"bun","sourceDir":"src","env":true,"pwa":false} -->
+<!-- rsc-kit:start {"version":"0.77.0","host":"bun","sourceDir":"src","env":true,"pwa":false} -->
 # Working in this project
 
 React Server Components through `@rsc-kit/core`, a Vite plugin. Routes are
@@ -141,6 +141,42 @@ imported, and its `register()` run, for a command only if it exports
 `signal.aborted`, and read `context.deadline` when needed, never destructure it.
 Keep `--splitting` in the `compile` script: it is what lets a worker hold a stop that arrives while Bun parses the binary. Never run a command as
 `node .output/server/index.mjs migrate`: that is the server, and it starts.
+
+## The admin panel
+
+The panel is `@rsc-kit/press`: a screen is a **resource**, one file that says
+its table, form, filters and actions. Press draws the pages. Do not write a
+list, a form or a delete dialog by hand under `src/app`.
+
+- **Read `how_to({ topic: 'press' })` first**, and
+  https://docs.rsc-kit.dev/press/ for the guides: tables, forms, fields,
+  records, data sources, sign-in and testing.
+- **To add a screen**: add its table to the database schema and make the
+  migration, write a `defineResource` beside the others, and list it in the
+  `resources` of `definePanel`. Its pages are already there:
+  `[resource]` in the panel's directory draws every one of them.
+- **Who may do what is decided on the server.** The panel's `authorize` is
+  asked before every page, save, delete and action, and a resource's `can`
+  after it. If the app names its resources in one roles file, a new one is
+  refused until it is named there. Hiding a button is not a check.
+- **The form is a schema**, and it runs on the server too. A rule that needs the
+  database is refused in the source with `ActionValidationError`, under the
+  field it is about.
+- **An action on a row is a `rowActions` entry**, with `when` for the rows it
+  is offered on, `input` for what it asks first and `confirm` for one that
+  cannot be undone. Not a new page.
+- **With `tenancy`, every record is one team's.** Its table names the team, and
+  every query does too: a source reads `context.tenant`, and so does one of
+  your own in a widget or an action. A query without it shows one team's
+  records to another.
+- **People, roles and passwords are Better Auth's**: call `auth.api`
+  (`createUser` and `banUser` with its admin plugin, `createInvitation` and
+  `updateMemberRole` with organizations) with the request's
+  `headers()`. Never write its tables to add someone or change a password.
+- **Test through `panel.act`**, which posts what the pages post: `create`,
+  `update`, `delete`, `row`, `bulk` and `resource`. Test that it
+  saves, that a bad value is refused under its field, and that a role without
+  the right is refused: https://docs.rsc-kit.dev/press/testing/
 
 ## Forms
 

@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm'
-import { Copy, FileText, Image as ImageIcon, Inbox, Mail, Palette, Sparkles, Trash2, Undo2 } from 'lucide-react'
+import { Copy, CornerDownRight, FileText, Image as ImageIcon, Inbox, Mail, Palette, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import * as z from 'zod'
 import { fieldErrors, refuse } from '@rsc-kit/core/action'
 import Link from '@rsc-kit/core/Link'
@@ -9,12 +9,13 @@ import { definePanel } from '@rsc-kit/press/admin'
 import { shadcn } from '@rsc-kit/press/shadcn'
 import { currentUser, SIGN_OUT } from '@/auth'
 import { database } from '@/db'
-import { deletedPages, images, messages, pages, signups, waiting, type DeletedPage, type Image, type Message, type Page, type Signup } from '@/db/schema'
+import { deletedPages, images, messages, pages, redirects, signups, waiting, type DeletedPage, type Image, type Message, type Page, type Redirect, type Signup } from '@/db/schema'
 import { env } from '@/env'
 import { DAYS_KEPT, deletePage, restorable, restorePage } from '@/site/deleted'
 import { deleteImage } from '@/site/images'
 import { layouts, type Layout } from '@/site/layouts'
 import { addressOf, copyPage, createPage, pageById, savePage, statusOf, type Saved } from '@/site/pages'
+import { listed, removeRedirect, saveRedirect } from '@/site/redirects'
 import { bucket, hasBucket, IMAGES, LARGEST } from '@/site/storage'
 import { waitingFor } from '@/site/waiting'
 import { ImageUpload } from './image-upload'
@@ -148,6 +149,38 @@ const deletedResource = defineResource<DeletedPage>()({
   },
 })
 
+const redirectRows = rows<Redirect>(redirects)
+const savedRedirect = async (id: string | null, typed: { from: string; to: string }) => {
+  const result = await saveRedirect(id, typed)
+  return 'redirect' in result ? result.redirect : fieldErrors({ [result.field]: result.refused })
+}
+const redirectsResource = defineResource<Redirect>()({
+  name: 'redirects',
+  key: 'id',
+  title: 'from',
+  icon: CornerDownRight,
+  description: 'Old addresses, and where their visitors go now. When you change a live page’s address, its old one is added here by itself.',
+  table: (col) => [col.text('from').label('Old address').searchable().sortable(), col.text('to').label('Goes to'), col.date('createdAt').label('Added').sortable()],
+  form: z.object({ from: z.string().trim().min(1).max(1000), to: z.string().trim().min(1).max(1000) }),
+  fields: {
+    from: { label: 'Old address', placeholder: '/2023/05/hello' },
+    to: { label: 'Goes to', placeholder: '/blog/hello', description: 'A page here, like /about, or a full address on another site. If the page moves later, this follows it.' },
+  },
+  source: {
+    async list(query) {
+      const found = await redirectRows.list(query)
+      return { ...found, rows: await listed(found.rows) }
+    },
+    async find(id) {
+      const found = await redirectRows.find(id)
+      return found && (await listed([found]))[0]
+    },
+    create: (typed) => savedRedirect(null, typed),
+    update: savedRedirect,
+    delete: removeRedirect,
+  },
+})
+
 const signupsResource = defineResource<Signup>()({
   name: 'signups',
   label: 'Sign-ups',
@@ -221,7 +254,7 @@ const imagesResource = defineResource<Image>()({
 export const panel = definePanel({
   path: '/admin',
   title: env.SITE_TITLE ?? 'Site',
-  resources: [pagesResource, signupsResource, messagesResource, imagesResource, deletedResource],
+  resources: [pagesResource, signupsResource, messagesResource, imagesResource, redirectsResource, deletedResource],
   // src/app/admin/settings, and where homeport connects an AI app to this site (src/mcp)
   nav: [
     { label: 'Site settings', href: 'settings', icon: Palette },

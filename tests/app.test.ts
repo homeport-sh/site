@@ -21,6 +21,7 @@ import { DEFAULTS, lookNow, safeCss, saveSettings, siteSettings, themeCss, VERSI
 import { bucketOf, copyPicture, keepPicture } from '../src/site/storage'
 import { layouts } from '../src/site/layouts'
 import { copyPage, createPage, savePage, slugRefusal, statusOf } from '../src/site/pages'
+import { listed, removeRedirect, saveRedirect } from '../src/site/redirects'
 import { runSchedule } from '../src/site/schedule'
 import { bringBack, discardWaiting, earlierVersion, earlierVersions, keepForLater, putLive, waitingFor } from '../src/site/waiting'
 import { bringLookBack, discardLook, earlierLook, earlierLooks, keepLookForLater, putLookLive, waitingLook } from '../src/site/waiting-look'
@@ -58,6 +59,11 @@ async function send(page: string, typed: Record<string, string>) {
   }
   for (const [name, value] of Object.entries(typed)) body.append(name, value)
   return await (await app.fetch(page, { method: 'POST', body })).text()
+}
+/** Where an address sends a visitor. */
+async function goes(from: string) {
+  const res = await app.fetch(from, { redirect: 'manual' })
+  return [res.status, res.headers.get('location')]
 }
 const signUp = (page: string, email: string) => send(page, { email })
 
@@ -181,17 +187,18 @@ describe('a page', () => {
     }
   })
 
-  test('a save is on the site at once, and a moved page leaves its old address', async () => {
+  test('a save is on the site at once, and a moved page is found from its old address', async () => {
     const page = await made('about/team', 'Before')
     expect(await app.markup('/about/team')).toContain('Before')
 
     const saved = await savePage(page.id, page.version, draft('about/us', 'After'), owner)
     expect(saved).toMatchObject({ page: { version: 2 } })
     expect(await app.markup('/about/us')).toContain('After')
-    expect((await app.fetch('/about/team')).status).toBe(404)
+    expect(await goes('/about/team')).toEqual([308, '/about/us'])
 
     await deletePage(page.id, owner)
     expect((await app.fetch('/about/us')).status).toBe(404)
+    expect((await app.fetch('/about/team')).status).toBe(404)
   })
 
   test('a save over a newer version, or onto a taken address, is refused', async () => {
@@ -212,7 +219,7 @@ describe('a page', () => {
 describe('the admin', () => {
   const pages = async () => {
     const [{ id }] = await db`select id from pages limit 1`
-    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/deleted', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings']
+    return ['/admin', '/admin/pages', '/admin/signups', '/admin/messages', '/admin/redirects', '/admin/redirects/new', '/admin/deleted', '/admin/pages/new', `/admin/pages/${id}`, '/admin/signups/export', '/admin/messages/export', '/admin/photos', '/admin/settings']
   }
 
   test('is closed without homeport saying who it is, on every page', async () => {
@@ -1229,6 +1236,106 @@ describe('deleted pages', () => {
     await deletePage(next.id, owner)
     expect(await db`select 1 from deleted_pages where id = ${old.id}`).toHaveLength(0)
     expect(await db`select 1 from deleted_pages where id = ${next.id}`).toHaveLength(1)
+  })
+})
+
+describe('redirects', () => {
+  const add = (from: string, to: string) => saveRedirect(null, { from, to })
+  beforeEach(async () => {
+    await db`delete from redirects`
+  })
+
+  test('an old address answers with the new one for good: a page here, or another site', async () => {
+    await made('services', 'Services')
+    // a 404 already kept for it is dropped
+    expect((await app.fetch('/2023/05/hello')).status).toBe(404)
+    // as pasted from the old site, or typed
+    expect(await add('https://old.example/2023/05/Hello/', '/services')).toMatchObject({ redirect: { from: '/2023/05/hello' } })
+    await add('shop.html', 'shop.example/all')
+    expect(await goes('/2023/05/hello')).toEqual([308, '/services'])
+    expect(await goes('/2023/05/HELLO')).toEqual([308, '/services'])
+    expect(await goes('/shop.html')).toEqual([308, 'https://shop.example/all'])
+  })
+
+  test('letters no page here can have are followed too', async () => {
+    await add('/caf%C3%A9/men%C3%BC', '/')
+    expect(await goes('/caf%C3%A9/men%C3%BC')).toEqual([308, '/'])
+  })
+
+  test('follows its page: when it moves, hides, is deleted or comes back', async () => {
+    const page = await made('pricing-old', 'Pricing')
+    await add('/costs', '/pricing-old')
+    const saved = await savePage(page.id, page.version, draft('pricing-new', 'Pricing'), owner)
+    if (!('page' in saved)) throw new Error(saved.refused)
+    expect(await goes('/costs')).toEqual([308, '/pricing-new'])
+    expect(await goes('/pricing-old')).toEqual([308, '/pricing-new'])
+
+    const hidden = await savePage(page.id, saved.page.version, draft('pricing-new', 'Pricing', false), owner)
+    if (!('page' in hidden)) throw new Error(hidden.refused)
+    expect((await app.fetch('/costs')).status).toBe(404)
+    await savePage(page.id, hidden.page.version, draft('pricing-new', 'Pricing'), owner)
+    expect(await goes('/costs')).toEqual([308, '/pricing-new'])
+
+    await deletePage(page.id, owner)
+    expect((await app.fetch('/costs')).status).toBe(404)
+    expect((await listed(await db`select * from redirects`)).map(({ to }) => to)).toEqual(['A page since deleted', 'A page since deleted'])
+    await restorePage(page.id, 'pricing')
+    expect(await goes('/costs')).toEqual([308, '/pricing'])
+  })
+
+  test('a page at the address is shown instead, and one that moves back leaves no redirect to itself', async () => {
+    const page = await made('here', 'Here')
+    await savePage(page.id, page.version, draft('there', 'Here'), owner)
+    expect(await goes('/here')).toEqual([308, '/there'])
+    await savePage(page.id, page.version + 1, draft('here', 'Here'), owner)
+    expect((await app.fetch('/here')).status).toBe(200)
+    expect(await db`select "from" from redirects`).toEqual([{ from: '/there' }])
+
+    await made('there', 'Another')
+    expect(await app.markup('/there')).toContain('Another')
+  })
+
+  test('a draft that moves leaves none: nobody had its address', async () => {
+    const page = await made('draft-a', 'Draft', false)
+    await savePage(page.id, page.version, draft('draft-b', 'Draft', false), owner)
+    expect(await db`select "from" from redirects`).toEqual([])
+  })
+
+  test('refuses what could not work, and says why', async () => {
+    await made('live-page', 'Live')
+    for (const [from, to, why, field] of [
+      ['', '/services', 'front page', 'from'],
+      ['/admin/x', '/services', 'used by the site itself', 'from'],
+      ['/blog', '/services', 'used by the site itself', 'from'],
+      ['/index?p=12', '/services', 'before the ?', 'from'],
+      ['/%zz', '/services', 'not an address', 'from'],
+      ['/live-page', '/services', 'A page is at', 'from'],
+      ['/x', 'javascript:alert(1)', 'Start with /', 'to'],
+      ['/x', '//evil.example', 'Start with /', 'to'],
+      ['/x', 'mailto:a@b.example', 'Start with /', 'to'],
+      ['/x', '/x', 'back to itself', 'to'],
+      ['/x', 'https://acme.example/X/', 'back to itself', 'to'],
+    ] as const) expect([from, await add(from, to)]).toEqual([from, { refused: expect.stringContaining(why), field }])
+
+    await add('/one-way', '/another-way')
+    expect(await add('/one-way', '/')).toMatchObject({ refused: expect.stringContaining('already'), field: 'from' })
+    // round in a circle, through another one
+    await add('/another-way', '/third-way')
+    expect(await add('/third-way', '/one-way')).toMatchObject({ refused: expect.stringContaining('back to itself'), field: 'to' })
+  })
+
+  test('changed and removed in the admin, at once on the site', async () => {
+    const added = await add('/old', 'https://a.example/')
+    if (!('redirect' in added)) throw new Error(added.refused)
+    expect(await goes('/old')).toEqual([308, 'https://a.example/'])
+    await saveRedirect(added.redirect.id, { from: '/older', to: 'https://b.example/' })
+    expect((await app.fetch('/old')).status).toBe(404)
+    expect(await goes('/older')).toEqual([308, 'https://b.example/'])
+    const list = await app.markup('/admin/redirects', { headers: signedIn() })
+    expect(list).toContain('/older')
+    expect(list).toContain('https://b.example/')
+    await removeRedirect(added.redirect.id)
+    expect((await app.fetch('/older')).status).toBe(404)
   })
 })
 

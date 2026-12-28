@@ -71,6 +71,13 @@ that edit it, what it starts as, and `draw`, a server component. It can be
 async and read the database. Nothing else changes: the editor, the site and
 the save all read that list.
 
+## Redirects
+
+`/admin/redirects` sends an old address to a page here or to another site, with
+a permanent redirect (308). Paste the old address with its domain or without.
+One to a page follows it when it moves, and a live page whose address changes
+gets one from its old address by itself. The part after a `?` is not matched.
+
 ## Photos
 
 `/admin/photos` adds several at once, from the phone they are on: open it

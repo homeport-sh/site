@@ -85,6 +85,16 @@ export const deletedPages = pgTable(
   (t) => [index('deleted_pages_when').on(t.createdAt)],
 )
 
+/** An address that moved, and where its visitors are sent (src/site/redirects.ts). */
+export const redirects = pgTable('redirects', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The old path, /2023/05/hello: decoded, lowercase, no slash after it. */
+  from: text('from').notNull().unique(),
+  /** A page of the site by its id, so it follows the page, or an address. */
+  to: text('to').notNull(),
+  createdAt: createdAt(),
+})
+
 /** One email from a sign-up block. An address is kept once, lowercased. */
 export const signups = pgTable('signups', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -185,6 +195,7 @@ export const rscVersions = pgTable('rsc_versions', {
 export type Page = typeof pages.$inferSelect
 /** A deleted page as its list shows it. */
 export type DeletedPage = Pick<typeof deletedPages.$inferSelect, 'id' | 'title' | 'slug' | 'by' | 'createdAt'>
+export type Redirect = typeof redirects.$inferSelect
 export type Signup = typeof signups.$inferSelect
 export type Message = typeof messages.$inferSelect
 export type Image = typeof images.$inferSelect

@@ -1,9 +1,12 @@
 import type { Metadata } from '@rsc-kit/core/metadata'
 import { notFound } from '@rsc-kit/core/not-found'
+import { redirect } from '@rsc-kit/core/redirect'
+import type { Route } from '@rsc-kit/core/routes'
 import { DrawnPage } from '@/site/drawn-page'
 import { SiteStyles } from '@/site/look'
 import { pageMetadata } from '@/site/metadata'
 import { pageAt } from '@/site/pages'
+import { redirectAt } from '@/site/redirects'
 import { siteSettings } from '@/site/settings'
 
 // Every page an editor makes, home included. Rendered on its first visit and
@@ -25,6 +28,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function SitePage({ params }: Props) {
   const path = (await params).path ?? ''
   const [page, look] = await Promise.all([pageAt(path), siteSettings()])
-  if (!page) notFound()
+  if (!page) {
+    const to = await redirectAt(path)
+    if (to) redirect(to as Route, 308)
+    notFound()
+  }
   return <DrawnPage page={page} look={look} styles={<SiteStyles look={look} />} />
 }
