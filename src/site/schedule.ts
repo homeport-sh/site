@@ -9,7 +9,7 @@ import { tagsOf } from './pages'
 // A page with a date is shown from it (pages.ts isLive), but homeport's edge
 // keeps the copy it had until told otherwise, and nothing is saved at that
 // moment to tell it. So homeport drains this as the app's queue
-// (homeport.yaml queue:, src/commands/queue:drain.ts): each drain drops the
+// (homeport.yaml queue:, drain.ts): each drain drops the
 // copies of the pages whose date came since the last one, and says when the
 // next date is, which is when homeport drains again. Nothing runs in between.
 
@@ -18,14 +18,12 @@ const MARK = 'schedule'
 export interface Counts {
   /** Pages whose date came, their copies dropped. */
   processed: number
-  failed: number
-  waiting: number
   /** The next date, in Unix seconds; 0 when there is none. */
   nextDue: number
 }
 
-/** Drops the copies of the pages whose date came, and prints homeport's line. */
-export async function runSchedule({ log = console.log }: { log?: (line: string) => void } = {}): Promise<Counts> {
+/** Drops the copies of the pages whose date came. */
+export async function runSchedule(): Promise<Counts> {
   const db = database()
   const now = new Date()
   const [mark] = await db.select().from(marks).where(eq(marks.name, MARK))
@@ -45,9 +43,7 @@ export async function runSchedule({ log = console.log }: { log?: (line: string) 
   const later = [next?.publish, next?.unpublish].filter((at): at is Date => !!at && at > now)
   const nextDue = later.length > 0 ? Math.floor(Math.min(...later.map((at) => at.getTime())) / 1000) : 0
 
-  const counts = { processed: due.length, failed: 0, waiting: 0, nextDue }
-  log(`homeport-queue: processed=${counts.processed} failed=0 waiting=0 next_due=${nextDue}`)
-  return counts
+  return { processed: due.length, nextDue }
 }
 
 /** Tells homeport the schedule changed (HOMEPORT_QUEUE_KICK_URL). Never throws: a missed kick waits for homeport's next look. */

@@ -13,10 +13,10 @@ import { addressOf, HOME, isLive, isUniqueViolation, pageAt, TAKEN, BLOG } from 
 // kept by its id, so its redirects follow it when it moves again (as the
 // menu's links do). A page that shows at the address is shown instead.
 
-const LONGEST = 1000
+export const LONGEST = 1000
 
 /** A path as redirects are kept and looked up: /2023/05/hello, decoded, no slash after it, lowercase as WordPress reads it. Null when it is no address. */
-function kept(path: string): string | null {
+export function kept(path: string): string | null {
   try {
     return `/${decodeURIComponent(path).replace(/^\/+|\/+$/g, '').toLowerCase()}`
   } catch {

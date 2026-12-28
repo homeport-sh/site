@@ -78,6 +78,19 @@ a permanent redirect (308). Paste the old address with its domain or without.
 One to a page follows it when it moves, and a live page whose address changes
 gets one from its old address by itself. The part after a `?` is not matched.
 
+## Move from WordPress
+
+`/admin/import` brings a WordPress site's posts and pages here from its
+address, with no password: it reads what WordPress publishes to anyone
+(`/wp-json/`). Each comes as a draft with its date, its pictures copied to the
+bucket, its links pointing at the new addresses and a redirect from the old
+one. A post goes under `/blog`; a page keeps its address, or gets one beside it
+if that is taken. What could not come over is listed there, page by page.
+
+It runs in the app's queue (`homeport.yaml`), a few minutes at a time, so it
+goes on after a restart. Run it again before you switch your domain: only what
+is new comes. The code is in `src/import`.
+
 ## Photos
 
 `/admin/photos` adds several at once, from the phone they are on: open it

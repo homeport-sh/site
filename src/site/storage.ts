@@ -56,18 +56,21 @@ export async function keepPicture(bytes: Uint8Array<ArrayBuffer>): Promise<strin
   return `${base()}/${key}`
 }
 
-/** Keeps a copy of the picture at a public https address, and answers the copy's own address. */
-export async function copyPicture(from: string): Promise<{ url: string } | { refused: string }> {
+export const UNFETCHED = 'The picture could not be fetched from there.'
+
+/** Keeps a copy of the picture at a public https address, and answers the copy's own address. `busy`: it may be had later. */
+export async function copyPicture(from: string): Promise<{ url: string } | { refused: string; busy?: true }> {
   let bytes: Uint8Array<ArrayBuffer>
   try {
     const answer = await fetchPublic(from, { maxBytes: LARGEST, timeout: 20_000 })
+    if (answer.status === 429 || answer.status === 503) return { refused: UNFETCHED, busy: true }
     if (!answer.ok) return { refused: `That address answered ${answer.status}, not a picture.` }
     bytes = new Uint8Array(await answer.arrayBuffer())
   } catch (error) {
     const code = error instanceof FetchPublicError ? error.code : null
     if (code === 'address') return { refused: 'That does not lead to a public https address.' }
     if (code === 'size') return { refused: 'The picture is larger than 20 MB.' }
-    return { refused: 'The picture could not be fetched from there.' }
+    return { refused: UNFETCHED }
   }
   const url = await keepPicture(bytes)
   return url ? { url } : { refused: 'That address is not a PNG, JPEG, WebP, GIF or AVIF picture.' }
