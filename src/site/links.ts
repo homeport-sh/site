@@ -9,7 +9,7 @@ import { SETTINGS, siteSettings } from './settings'
 
 // The menu and footer's links as a visitor follows them. They are on every
 // page, so when a page one of them names moves, or starts or stops showing,
-// every page's kept copy is dropped (settingsTag, asked by pages.ts and
+// every page's kept copy is dropped (linksTo, asked by pages.ts and
 // schedule.ts).
 
 type Linked = Pick<Page, 'id' | 'slug' | 'published' | 'publishAt' | 'unpublishAt'>
@@ -37,8 +37,11 @@ export async function followable(links: SiteLink[]): Promise<{ label: string; at
   })
 }
 
-/** What to drop beside the pages themselves when these move, start or stop showing: every page's copy, if the menu or footer has one of them. */
-export async function settingsTag(ids: string[]): Promise<string[]> {
+/** What every redirect's answer, and every address without a page, is dropped by. */
+export const REDIRECTS = 'redirects'
+
+/** What to drop beside the pages themselves when these move, start or stop showing: the redirects to them, and every page's copy if the menu or footer has one of them. */
+export async function linksTo(ids: string[]): Promise<string[]> {
   const linked = pageIds(await siteSettings())
-  return ids.some((id) => linked.includes(id)) ? [SETTINGS] : []
+  return [REDIRECTS, ...(ids.some((id) => linked.includes(id)) ? [SETTINGS] : [])]
 }

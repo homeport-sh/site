@@ -4,8 +4,8 @@ import { changed } from '@rsc-kit/core/changed'
 import type { Member } from '@/auth'
 import type { Content } from '@/blocks/spec'
 import { database } from '@/db'
-import { pages, pageVersions, waiting, type Page } from '@/db/schema'
-import { settingsTag } from './links'
+import { pages, pageVersions, redirects, waiting, type Page } from '@/db/schema'
+import { linksTo } from './links'
 import { kick } from './schedule'
 import { VERSIONS_KEPT } from './settings'
 import { draftOf, toKeep } from './waiting'
@@ -14,7 +14,7 @@ import { draftOf, toKeep } from './waiting'
 export const HOME = 'home'
 export const SLUG = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/
 /** Addresses the app answers itself. */
-const TAKEN = new Set(['admin', 'api', 'mcp'])
+export const TAKEN = new Set(['admin', 'api', 'mcp'])
 /** The posts are the pages under blog/; /blog itself lists them (src/app/blog). */
 export const BLOG = 'blog'
 
@@ -184,6 +184,11 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
         .returning()
       if (!saved) return undefined
       await tx.delete(waiting).where(eq(waiting.pageId, id))
+      // links to where visitors knew it still find it; where it is now needs none
+      if (before.slug !== saved.slug) {
+        await tx.delete(redirects).where(and(eq(redirects.from, addressOf(saved.slug)), eq(redirects.to, id)))
+        if (isLive(before) && before.slug !== HOME) await tx.insert(redirects).values({ from: addressOf(before.slug), to: id }).onConflictDoUpdate({ target: redirects.from, set: { to: id } })
+      }
       const was = toKeep(draftOf(before))
       if (before.published && !Bun.deepEquals(was, toKeep(draftOf(saved)))) {
         await tx.insert(pageVersions).values({ pageId: id, version, draft: was, by: by.name })
@@ -199,7 +204,7 @@ export async function savePage(id: string, version: number, draft: Draft, by: Me
   if (!page) return stale()
   // The address it had and the one it has: the old one must stop answering.
   const moved = before.slug !== page.slug || whenShown(before) !== whenShown(page)
-  await changed(...new Set([...tagsOf(before.slug), ...tagsOf(page.slug), ...(moved ? await settingsTag([id]) : [])]))
+  await changed(...new Set([...tagsOf(before.slug), ...tagsOf(page.slug), ...(moved ? await linksTo([id]) : [])]))
   await scheduled(page)
   return { page }
 }

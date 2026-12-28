@@ -3,7 +3,7 @@ import { changed } from '@rsc-kit/core/changed'
 import type { Member } from '@/auth'
 import { database } from '@/db'
 import { deletedPages, pages, pageVersions, waiting, type Page } from '@/db/schema'
-import { settingsTag } from './links'
+import { linksTo } from './links'
 import { isUniqueViolation, scheduled, slugRefusal, tagsOf, taken, type Saved } from './pages'
 import type { KeptDraft } from './waiting'
 
@@ -46,7 +46,7 @@ export async function deletePage(id: string, by: Member): Promise<void> {
     await tx.delete(deletedPages).where(lte(deletedPages.createdAt, oldest))
     return page
   })
-  if (gone) await changed(...tagsOf(gone.slug), ...(await settingsTag([id])))
+  if (gone) await changed(...tagsOf(gone.slug), ...(await linksTo([id])))
 }
 
 /**
@@ -90,7 +90,7 @@ export async function restorePage(id: string, slug: string): Promise<Saved> {
     throw error
   }
   if (!page) return { refused: 'This page is no longer kept, or was restored already.' }
-  await changed(...tagsOf(page.slug), ...(await settingsTag([id])))
+  await changed(...tagsOf(page.slug), ...(await linksTo([id])))
   await scheduled(page)
   return { page }
 }
