@@ -1256,6 +1256,10 @@ describe('redirects', () => {
     await add('shop.html', 'shop.example/all')
     expect(await goes('/2023/05/hello')).toEqual([308, '/services'])
     expect(await goes('/2023/05/HELLO')).toEqual([308, '/services'])
+    // Kept as the page would be, so the edge can answer it, and dropped when the list changes.
+    const { headers } = await app.fetch('/2023/05/hello', { redirect: 'manual' })
+    expect(headers.get('cache-control')).toContain('s-maxage=3600')
+    expect(headers.get('cache-tag')).toContain('redirects')
     expect(await goes('/shop.html')).toEqual([308, 'https://shop.example/all'])
   })
 
