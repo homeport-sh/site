@@ -3,6 +3,7 @@ import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, tex
 import type { Content } from '@/blocks/spec'
 import type { Look, SiteLink } from '@/site/look-options'
 import type { KeptPage, KeptVersion, KeptWaiting } from '@/site/deleted'
+import type { OldLink, OldPage } from '@/import/wordpress'
 import type { KeptDraft } from '@/site/waiting'
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -133,14 +134,16 @@ export const imports = pgTable(
     /** The old site's front page. */
     home: text('home').notNull().unique(),
     name: text('name').notNull(),
-    /** Where WordPress answers programs: https://example.com/wp-json/. */
+    /** Where WordPress answers programs: https://example.com/wp-json/. '' for one only ever brought from its export file. */
     root: text('root').notNull(),
     /** Which hundred of each kind to list next; null: all listed, or not wanted. */
     listing: jsonb('listing').$type<Record<Kind, number | null>>().notNull(),
     state: text('state').$type<'running' | 'stopped' | 'done'>().notNull().default('running'),
     /** Why it stopped by itself. */
     problem: text('problem').notNull().default(''),
-    /** Its logo or icon was left waiting in the site's settings. */
+    /** The menu picked from its export file, until it waits in the site's settings. */
+    menu: jsonb('menu').$type<OldLink[]>(),
+    /** Its menu, logo or icon was left waiting in the site's settings. */
     offered: boolean('offered').notNull().default(false),
     /** The name of who started it. */
     by: text('by').notNull(),
@@ -164,6 +167,10 @@ export const importItems = pgTable(
     /** The address it gets here. */
     slug: text('slug').notNull(),
     state: text('state').$type<'waiting' | 'done' | 'skipped' | 'failed'>().notNull().default('waiting'),
+    /** Visitors of the old site did not see it: it is published by hand alone. */
+    hidden: boolean('hidden').notNull().default(false),
+    /** Its text from an export file, until it is brought. Without one it is read from the old site. */
+    old: jsonb('old').$type<OldPage>(),
     /** The page it became, deleted since or not. */
     pageId: uuid('page_id'),
     /** What a person should look at. */

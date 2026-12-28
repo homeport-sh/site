@@ -87,6 +87,13 @@ bucket, its links pointing at the new addresses and a redirect from the old
 one. A post goes under `/blog`; a page keeps its address, or gets one beside it
 if that is taken. What could not come over is listed there, page by page.
 
+A site that doesn't answer programs is brought from its own export file
+instead (in WordPress: Tools, Export, All content), which also has its drafts
+and menus. The browser reads the file and sends only what is brought, so its
+comments and email addresses never leave the computer. A menu waits in Site
+settings; a draft stays one. The file has no pictures in it, only their
+addresses: keep the old site up until it is done.
+
 It runs in the app's queue (`homeport.yaml`), a few minutes at a time, so it
 goes on after a restart. Run it again before you switch your domain: only what
 is new comes. The code is in `src/import`.

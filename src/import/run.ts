@@ -9,16 +9,19 @@ import { linksTo, REDIRECTS } from '@/site/links'
 import { addressOf, BLOG, draftRefusal, HOME, isUniqueViolation, tagsOf, TAKEN, type Draft } from '@/site/pages'
 import { kept, LONGEST } from '@/site/redirects'
 import { kick } from '@/site/schedule'
+import { href } from '@/lib/href'
+import { isPageId, MAX_LINKS, type SiteLink } from '@/site/look-options'
 import { lookNow } from '@/site/settings'
 import { copyPicture, keepPicture, UNFETCHED } from '@/site/storage'
 import { keepLookForLater, waitingLook } from '@/site/waiting-look'
 import { toBlocks } from './html'
-import { countOf, findSite, listOf, pictureOf, READ, readOf, Unread, type Get, type OldPage, type OldSite } from './wordpress'
+import { countOf, findSite, listOf, pictureOf, READ, readOf, Unread, words, type Get, type OldLink, type OldPage, type OldSite } from './wordpress'
 
 // Brings a WordPress site's posts and pages here, as drafts. It is work for
 // the app's queue (homeport.yaml queue:): each drain does what fits in a few
 // minutes and says there is more, so it goes on after a restart. First every
-// post and page is listed and given its address here, then each is read,
+// post and page is listed and given its address here (or sent from its export
+// file: received.ts), then each is read,
 // made into blocks and saved with its redirect, in one transaction: one that
 // was half done is done again, and none is made twice.
 
@@ -34,9 +37,9 @@ export interface Outside {
 }
 const REAL: Outside = { get: fetchPublic, copy: copyPicture, keep: keepPicture, waits: [5_000, 20_000, 45_000], gap: 1_000 }
 
-type Refused = { refused: string }
+export type Refused = { refused: string }
 const KINDS: Kind[] = ['post', 'page']
-const ofImport = (id: string) => eq(importItems.importId, id)
+export const ofImport = (id: string) => eq(importItems.importId, id)
 
 /** What an address has to bring, before anything is: how many of each, or null for a kind it doesn't show. */
 export async function lookOver(typed: string, get: Get = fetchPublic): Promise<{ site: OldSite; found: Record<Kind, number | null> } | Refused> {
@@ -70,7 +73,7 @@ export async function startImport(typed: string, wanted: Kind[], by: Member, get
   const run = { root, name, listing, state: 'running' as const, problem: '', by: by.name, startedAt: new Date() }
   try {
     const [{ id }] = await database().insert(imports).values({ home, ...run }).onConflictDoUpdate({ target: imports.home, set: run }).returning({ id: imports.id })
-    await database().update(importItems).set({ state: 'waiting', notes: [] }).where(and(ofImport(id), eq(importItems.state, 'failed')))
+    await database().update(importItems).set({ state: 'waiting', notes: [] }).where(and(ofImport(id), eq(importItems.state, 'failed'), eq(importItems.hidden, false)))
     await kick()
     return { id }
   } catch (error) {
@@ -101,11 +104,11 @@ export async function importNow() {
   const [counted, drafts, look] = await Promise.all([
     db.select({ kind: importItems.kind, state: importItems.state, n: count() }).from(importItems).where(ofImport(it.id)).groupBy(importItems.kind, importItems.state),
     db
-      .select({ kind: importItems.kind, n: count() })
+      .select({ kind: importItems.kind, hidden: importItems.hidden, n: count() })
       .from(importItems)
       .innerJoin(pages, eq(pages.id, importItems.pageId))
       .where(and(ofImport(it.id), eq(pages.published, false)))
-      .groupBy(importItems.kind),
+      .groupBy(importItems.kind, importItems.hidden),
     db
       .select({ kind: importItems.kind, number: importItems.number, title: importItems.title, link: importItems.link, state: importItems.state, notes: importItems.notes, pageId: pages.id, slug: pages.slug })
       .from(importItems)
@@ -120,17 +123,19 @@ export async function importNow() {
     ...it,
     brought: each((kind) => n(kind, 'done')),
     waiting: each((kind) => n(kind, 'waiting')),
-    drafts: each((kind) => drafts.find((row) => row.kind === kind)?.n ?? 0),
+    drafts: each((kind) => drafts.find((row) => row.kind === kind && !row.hidden)?.n ?? 0),
+    /** How many are drafts here that the old site did not show either. */
+    hidden: drafts.reduce((all, row) => all + (row.hidden ? row.n : 0), 0),
     look: look.slice(0, LOOKED_AT),
     more: look.length > LOOKED_AT,
   }
 }
 const LOOKED_AT = 200
 
-/** Shows the drafts an import made of a kind, each at its original date. */
+/** Shows the drafts an import made of a kind, each at its original date: those the old site showed too. */
 export async function publishBrought(id: string, kind: Kind): Promise<number> {
   const db = database()
-  const made = db.select({ id: importItems.pageId }).from(importItems).where(and(ofImport(id), eq(importItems.kind, kind), eq(importItems.state, 'done')))
+  const made = db.select({ id: importItems.pageId }).from(importItems).where(and(ofImport(id), eq(importItems.kind, kind), eq(importItems.state, 'done'), eq(importItems.hidden, false)))
   const shown = await db
     .update(pages)
     .set({ published: true, version: sql`${pages.version} + 1`, updatedAt: new Date() })
@@ -205,13 +210,25 @@ async function patiently<T>(waits: number[], asked: () => Promise<T>): Promise<T
   return asked()
 }
 
+/** Gives each address asked for, or one beside it when a page here or another of the import has it. */
+export async function freeAddresses(id: string): Promise<(wished: string) => string> {
+  const db = database()
+  const [at, had] = await Promise.all([db.select({ slug: pages.slug }).from(pages), db.select({ slug: importItems.slug }).from(importItems).where(ofImport(id))])
+  const used = new Set([...at, ...had].map(({ slug }) => slug))
+  return (wished) => {
+    let slug = wished
+    for (let n = 2; used.has(slug); n++) slug = nth(wished, n)
+    used.add(slug)
+    return slug
+  }
+}
+
 /** Lists what there is and gives each its address here. True once all of it is. */
 async function list(it: Import, until: Date, { get, waits }: Outside): Promise<boolean> {
   const db = database()
   const listing = { ...it.listing }
   if (!listing.post && !listing.page) return true
-  const [at, had] = await Promise.all([db.select({ slug: pages.slug }).from(pages), db.select({ slug: importItems.slug }).from(importItems).where(ofImport(it.id))])
-  const used = new Set([...at, ...had].map(({ slug }) => slug))
+  const free = await freeAddresses(it.id)
   for (const kind of KINDS) {
     for (let page = listing[kind]; page; page = listing[kind]) {
       if (new Date() >= until) return false
@@ -222,13 +239,7 @@ async function list(it: Import, until: Date, { get, waits }: Outside): Promise<b
       const skip = new Set(known.map(({ number }) => number))
       const rows = listed
         .filter(({ id }) => !skip.has(id))
-        .map((one) => {
-          const wished = slugFor(kind, it.home, one)
-          let slug = wished
-          for (let n = 2; used.has(slug); n++) slug = nth(wished, n)
-          used.add(slug)
-          return { importId: it.id, kind, number: one.id, link: one.link, title: one.title.slice(0, 200) || 'Untitled', slug }
-        })
+        .map((one) => ({ importId: it.id, kind, number: one.id, link: one.link, title: one.title.slice(0, 200) || 'Untitled', slug: free(slugFor(kind, it.home, one)) }))
       listing[kind] = more ? page + 1 : null
       await db.transaction(async (tx) => {
         if (rows.length) await tx.insert(importItems).values(rows).onConflictDoNothing()
@@ -247,7 +258,7 @@ async function bring(it: Import, until: Date, outside: Outside): Promise<number>
   went.set(placeOf(it.home), '/')
   // where most sites list their posts, on a page with no text of its own
   went.set(`/${BLOG}`, `/${BLOG}`)
-  const hosts = new Set([new URL(it.home), new URL(it.root)].map(({ host }) => host.replace(/^www\./, '')))
+  const hosts = new Set([it.home, it.root].filter(Boolean).map((url) => new URL(url).host.replace(/^www\./, '')))
   const old = (url: URL) => hosts.has(url.host.replace(/^www\./, ''))
   const moved = (url: URL) => {
     const to = old(url) ? went.get(placeOf(url.href)) : undefined
@@ -271,13 +282,15 @@ async function bring(it: Import, until: Date, outside: Outside): Promise<number>
       if (now?.state !== 'running') return processed
       const items = await db.select().from(importItems).where(and(ofImport(it.id), eq(importItems.state, 'waiting'))).orderBy(asc(importItems.kind), desc(importItems.number)).limit(READ)
       if (items.length === 0) {
-        const offered = await offerLook(it, picture, outside)
-        await db.update(imports).set({ state: 'done', offered }).where(and(eq(imports.id, it.id), eq(imports.state, 'running')))
+        const offered = await offerLook(it, { picture, moved, old }, outside)
+        await db.update(imports).set({ state: 'done', offered, menu: null }).where(and(eq(imports.id, it.id), eq(imports.state, 'running')))
         return processed
       }
       const kind = items[0].kind
       const some = items.filter((item) => item.kind === kind)
-      const read = await readEach(it, kind, some, outside)
+      const read = new Map<number, OldPage | string>(some.flatMap(({ number, old }) => (old ? [[number, old] as const] : [])))
+      const unsent = some.filter(({ old }) => !old)
+      if (unsent.length) for (const [number, page] of await readEach(it, kind, unsent, outside)) read.set(number, page)
       for (const item of some) {
         if (new Date() >= until) return processed
         const found = read.get(item.number)
@@ -349,12 +362,15 @@ async function readEach(it: Import, kind: Kind, items: ImportItem[], { get, wait
 }
 
 const settle = (item: ImportItem, state: 'skipped' | 'failed', ...notes: string[]) =>
-  database().update(importItems).set({ state, notes }).where(and(thisItem(item), eq(importItems.state, 'waiting')))
+  database().update(importItems).set({ state, notes, old: null }).where(and(thisItem(item), eq(importItems.state, 'waiting')))
 const thisItem = (item: ImportItem) => and(ofImport(item.importId), eq(importItems.kind, item.kind), eq(importItems.number, item.number))
 
 /** Shortened between words. */
 const upTo = (most: number, text: string) => (text.length <= most ? text : `${text.slice(0, most - 1).replace(/\s+\S*$/, '')}…`)
 const HEADING = 120
+
+/** A summary for a post without one, from its own words. */
+const opening = (text: Content) => words(text.map(({ props }) => String((props as { body?: string }).body ?? '').replace(/<\/(?:p|li|h[1-6]|t[dh])>|<br>/g, '$& ')).join(' '))
 
 /** Makes the draft, with its redirect, and marks it brought: all of it or nothing. */
 async function save(item: ImportItem, old: OldPage, text: Content, notes: string[], picture: (src: string) => Promise<{ url: string } | Refused>): Promise<void> {
@@ -364,7 +380,7 @@ async function save(item: ImportItem, old: OldPage, text: Content, notes: string
   const draft: Draft = {
     slug: item.slug,
     title,
-    description: item.kind === 'post' ? upTo(300, old.excerpt) : '',
+    description: item.kind === 'post' ? upTo(300, old.excerpt || opening(text)) : '',
     shareImage: card && 'url' in card ? card.url : '',
     css: '',
     published: false,
@@ -376,14 +392,14 @@ async function save(item: ImportItem, old: OldPage, text: Content, notes: string
     await settle(item, 'failed', refusal.refused)
     return
   }
-  const said = [...notes, ...(heading === title ? [] : ['Its heading was shortened.']), ...(card && 'refused' in card ? [`Its main picture was not copied: ${card.refused}`] : [])]
+  const said = [...item.notes, ...notes, ...(heading === title ? [] : ['Its heading was shortened.']), ...(card && 'refused' in card ? [`Its main picture was not copied: ${card.refused}`] : [])]
   await database().transaction(async (tx) => {
     let page: { id: string; slug: string } | undefined
     // a page made here since it was listed keeps its address
     for (let n = 1; !page; n++) [page] = await tx.insert(pages).values({ ...draft, slug: nth(item.slug, n) }).onConflictDoNothing({ target: pages.slug }).returning({ id: pages.id, slug: pages.slug })
     const claimed = await tx
       .update(importItems)
-      .set({ state: 'done', pageId: page.id, slug: page.slug, title, notes: said })
+      .set({ state: 'done', pageId: page.id, slug: page.slug, title, notes: said, old: null })
       .where(and(thisItem(item), eq(importItems.state, 'waiting')))
       .returning({ number: importItems.number })
     if (claimed.length === 0) return tx.rollback()
@@ -425,21 +441,50 @@ async function pictureHere(src: string, { copy, keep }: Outside): Promise<{ url:
   return made
 }
 
-/** Leaves the old site's logo and icon waiting in the settings, where this one has none. True when there is something to look at. */
-async function offerLook(it: Import, picture: (src: string) => Promise<{ url: string } | Refused>, { get }: Outside): Promise<boolean> {
-  const [now, held] = await Promise.all([lookNow(), waitingLook()])
-  if (held) return it.offered
-  const { look, version } = now
-  const site = await findSite(it.home, get).catch(() => null)
-  if (!site) return false
+/** Leaves the old site's menu, logo and icon waiting in the settings: the menu that was picked, and the others where this site has none. True when there is something to look at. */
+async function offerLook(
+  it: Import,
+  { picture, moved, old }: { picture: (src: string) => Promise<{ url: string } | Refused>; moved: (url: URL) => string | null; old: (url: URL) => boolean },
+  { get }: Outside,
+): Promise<boolean> {
+  const [{ look: live, version }, held, site] = await Promise.all([lookNow(), waitingLook(), findSite(it.home, get).catch(() => null)])
+  // changes someone left waiting stay, with these beside them
+  const look = held?.look ?? live
   const copied = async (src: string) => {
     const here = src && (await picture(src))
     return here && 'url' in here ? here.url : ''
   }
-  const logo = look.logo || (site.logo ? await copied(await pictureOf(site.logo, it.root, get).catch(() => '')) : '')
-  const favicon = look.favicon || (await copied(site.icon))
-  if (logo === look.logo && favicon === look.favicon) return false
+  const logo = look.logo || (site?.logo ? await copied(await pictureOf(site.logo, site.root, get).catch(() => '')) : '')
+  const favicon = look.favicon || (site ? await copied(site.icon) : '')
+  const touched = JSON.stringify(look.menu) !== JSON.stringify(live.menu)
+  const links = it.menu && !touched ? await menuHere(it, it.menu, moved, old) : []
+  const menu = links.length ? links : look.menu
+  if (logo === look.logo && favicon === look.favicon && menu === look.menu) return !!held && it.offered
   // roles matter only to CSS, which stays as it is
-  const saved = await keepLookForLater(version, { ...look, logo, favicon }, { id: '', name: `Import from ${it.name}`, email: '', roles: [] })
+  const saved = await keepLookForLater(version, { ...look, logo, favicon, menu }, { id: '', name: `Import from ${it.name}`, email: '', roles: [] })
   return !('refused' in saved)
+}
+
+/** The old menu's links to what is here: a page by its id, so the link follows it, or an address. One to a page left on the old site is dropped. */
+async function menuHere(it: Import, menu: OldLink[], moved: (url: URL) => string | null, old: (url: URL) => boolean): Promise<SiteLink[]> {
+  const made = await database()
+    .select({ number: importItems.number, id: pages.id, slug: pages.slug })
+    .from(importItems)
+    .innerJoin(pages, eq(pages.id, importItems.pageId))
+    .where(ofImport(it.id))
+  const to = ({ number, url: typed }: OldLink) => {
+    const its = number && made.find((page) => page.number === number)
+    if (its) return its.id
+    const url = typed && URL.canParse(typed, `${it.home}/`) ? new URL(typed, `${it.home}/`) : null
+    if (!url || number) return null
+    const at = moved(url)
+    if (at) return made.find((page) => addressOf(page.slug) === at)?.id ?? at
+    return old(url) || !/^(?:https?|mailto|tel):$/.test(url.protocol) ? null : url.href
+  }
+  return menu
+    .flatMap((link) => {
+      const its = to(link)
+      return its && (isPageId(its) || href(its)) ? [{ label: link.label.trim().slice(0, 60), to: its }] : []
+    })
+    .slice(0, MAX_LINKS)
 }

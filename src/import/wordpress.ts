@@ -37,7 +37,14 @@ export interface OldSite {
   icon: string
 }
 
-const words = (html: string) => textOf(parseFragment(html).childNodes).replace(/\s+/g, ' ').trim()
+/** A link of the old menu, as an export file has it: to a post or page by WordPress's number for it, or to an address. */
+export interface OldLink {
+  label: string
+  number: number | null
+  url: string
+}
+
+export const words = (html: string) => textOf(parseFragment(html).childNodes).replace(/\s+/g, ' ').trim()
 const rendered = z.object({ rendered: z.string() }).transform(({ rendered }) => rendered)
 
 const siteAnswer = z.object({
@@ -63,7 +70,7 @@ const readAnswer = z.array(
 )
 export type OldPage = z.output<typeof readAnswer>[number]
 
-function secure(url: string): string {
+export function secure(url: string): string {
   return url.replace(/^http:/i, 'https:')
 }
 
