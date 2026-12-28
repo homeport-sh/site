@@ -1,19 +1,20 @@
 import { Suspense } from 'react'
 import Link from '@rsc-kit/core/Link'
 import { connection } from '@rsc-kit/core/request'
+import { FromFile } from '@/admin/import-file'
 import { GoOn, Progress, Publish, StartImport } from '@/admin/import-form'
 import type { Kind } from '@/db/schema'
 import { importNow } from '@/import/run'
 import { several } from '@/lib/several'
 import { hasBucket } from '@/site/storage'
 
-/** A WordPress site brought over from its address. */
+/** A WordPress site brought over, from its address or its export file. */
 export default function ImportPage() {
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-6 p-6">
       <header>
         <h1 className="text-2xl font-semibold">Move from WordPress</h1>
-        <p className="text-muted-foreground">Brings a site’s posts, pages and pictures here from its address. They come as drafts: visitors see nothing until you publish them.</p>
+        <p className="text-muted-foreground">Brings a site’s posts, pages and pictures here. They come as drafts: visitors see nothing until you publish them.</p>
       </header>
       <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
         <Loaded />
@@ -34,7 +35,10 @@ async function Loaded() {
     <>
       {now && <Over now={now} />}
       {hasBucket() ? (
-        <StartImport again={!!now} />
+        <>
+          <StartImport again={!!now} />
+          <FromFile />
+        </>
       ) : (
         <p>The pictures need public storage. Add it on this app&apos;s Storage tab in homeport (Starter and up), then come back here.</p>
       )}
@@ -69,13 +73,14 @@ function Over({ now }: { now: Now }) {
       </p>
       {now.offered && (
         <p>
-          Its logo or icon is waiting in{' '}
+          Its menu, logo or icon is waiting in{' '}
           <Link href="/admin/settings" className="underline underline-offset-4">
             Site settings
           </Link>
           .
         </p>
       )}
+      {now.hidden > 0 && <p>{several(now.hidden, 'draft')} of the old site stay drafts: publish each one yourself when it is ready.</p>}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {now.state === 'stopped' && <GoOn id={now.id} />}
         {drafts.map((kind) => (

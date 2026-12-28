@@ -14,6 +14,8 @@ import { notices } from './preload'
 import { dropDraft, keepDraft, readDraft } from '../src/editor/draft'
 import { fitted } from '../src/editor/shrink'
 import { importNow, lookOver, publishBrought, resumeImport, runImport, slugFor, startImport, stopImport, type Outside } from '../src/import/run'
+import { batches, readFiles } from '../src/import/file'
+import { endFile, fileItems, fileStart, startFile, takeItems } from '../src/import/received'
 import { href, imageSrc } from '../src/lib/href'
 import { DAYS_KEPT, deletePage, restorePage } from '../src/site/deleted'
 import { deleteImage } from '../src/site/images'
@@ -30,6 +32,7 @@ import { bringLookBack, discardLook, earlierLook, earlierLooks, keepLookForLater
 import { join } from '../src/site/signups'
 import { versions } from '../src/versions'
 import { homeportUser, strangerUser } from './homeport-user'
+import { entry, wxr } from './wxr'
 
 let app: Awaited<ReturnType<typeof createTestApp>>
 const url = process.env.DATABASE_URL!
@@ -1791,6 +1794,104 @@ describe('moving from WordPress', () => {
     expect((await waitingLook())!.look.favicon).toStartWith('https://bucket.example/')
     expect((await lookNow()).look.favicon).toBe('')
     await db`delete from look_waiting`
+  })
+
+  describe('from its export file', () => {
+    /** Sent as the browser does, then brought: the old site answers nothing. */
+    async function send(xml: string, menu = 0) {
+      const { home, name, items, menus } = readFiles([xml])
+      const started = await startFile(fileStart.parse({ home, name, menu: menus[menu]?.links ?? [] }), owner)
+      if ('refused' in started) throw new Error(started.refused)
+      for (const some of batches(items)) await takeItems(started.id, fileItems.parse(some))
+      return started.id
+    }
+    const copied: string[] = []
+    const none = () => runImport(soon(), { get: async () => new Response('Forbidden', { status: 403 }), copy: async (from) => (copied.push(from), { url: `https://bucket.example/uploads/${crypto.randomUUID()}` }), waits: [], gap: 0 })
+    const file = wxr(
+      entry({ id: 1, title: 'Hello', slug: 'wp-f-hello', link: 'https://old.example/2020/wp-f-hello/', content: 'First \u0000line\n\n<a href="http://old.example/wp-f-about/">Us</a> <img src="http://old.example/up/a.jpg">', meta: { _thumbnail_id: '404' } }) +
+        entry({ id: 2, title: 'Wp f idea', slug: '', status: 'draft', link: 'https://old.example/?p=2', date: '0000-00-00 00:00:00' }) +
+        entry({ id: 3, type: 'page', title: 'About', slug: 'wp-f-about' }) +
+        entry({ id: 4, slug: 'wp-f-locked', password: 'x' }) +
+        [
+          ['Home', 'custom', '0', 'http://old.example/'],
+          ['', 'post_type', '3', ''],
+          ['News', 'taxonomy', '9', ''],
+          ['Tag', 'custom', '0', 'https://old.example/tag/x/'],
+          ['Run', 'custom', '0', 'javascript:alert(1)'],
+          ['Shop', 'custom', '0', 'https://shop.example/'],
+        ]
+          .map(([title, type, object, url], at) =>
+            entry({ id: 50 + at, title, order: at, type: 'nav_menu_item', meta: { _menu_item_type: type, _menu_item_object_id: object, _menu_item_url: url }, more: '<category domain="nav_menu" nicename="m"><![CDATA[Main]]></category>' }),
+          )
+          .join(''),
+    )
+
+    test('brings drafts and the menu too, with the old site answering nothing', async () => {
+      await db`delete from look_waiting`
+      const id = await send(file)
+      // not sent to its end yet: nothing is brought, and it says so
+      expect(await none()).toEqual({ processed: 0, waiting: 0 })
+      expect(await importNow()).toMatchObject({ state: 'stopped', problem: expect.stringContaining('not sent to its end') })
+      expect(await endFile(id)).toBeUndefined()
+      copied.length = 0
+      expect(await none()).toEqual({ processed: 3, waiting: 0 })
+      const now = await importNow()
+      expect(now).toMatchObject({ state: 'done', problem: '', name: 'Old & Co', brought: { post: 2, page: 1 }, drafts: { post: 1, page: 1 }, hidden: 1, offered: true, menu: null })
+      expect(now!.look.map(({ title, state, notes }) => [title, state, notes])).toEqual([
+        ['Hello', 'done', ['Its main picture is not in the file.']],
+        ['Title 4', 'skipped', ['It has a password on the old site.']],
+      ])
+      expect(copied).toEqual(['https://old.example/up/a.jpg'])
+      const [post] = await db`select * from pages where slug = 'blog/wp-f-hello'`
+      expect(post).toMatchObject({ description: 'First line Us' })
+      expect(post.publish_at.toISOString()).toBe('2020-05-01T10:00:00.000Z')
+      expect(JSON.stringify(post.content)).toContain('<p>First line</p>')
+      expect(JSON.stringify(post.content)).toContain('href=\\"/wp-f-about\\"')
+      expect(await db`select count(*)::int as n from import_items where old is not null`).toEqual([{ n: 0 }])
+
+      const [about] = await db`select id from pages where slug = 'wp-f-about'`
+      expect((await waitingLook())!.look.menu).toEqual([
+        { label: 'Home', to: '/' },
+        { label: 'About', to: about.id },
+        { label: 'Shop', to: 'https://shop.example/' },
+      ])
+
+      // a draft of the old site is not published with the others
+      expect(await publishBrought(id, 'post')).toBe(1)
+      expect(await db`select published, publish_at from pages where slug = 'blog/wp-f-idea'`).toEqual([{ published: false, publish_at: null }])
+      expect((await importNow())!.hidden).toBe(1)
+      await db`update pages set published = true where slug = 'blog/wp-f-idea'`
+      expect((await importNow())!.hidden).toBe(0)
+      await db`delete from look_waiting`
+
+      // again: nothing twice, a menu someone has waiting stays
+      const { look, version } = await lookNow()
+      await keepLookForLater(version, { ...look, menu: [{ label: 'Mine', to: '/mine' }] }, owner)
+      await endFile(await send(file))
+      expect(await none()).toEqual({ processed: 0, waiting: 0 })
+      expect((await waitingLook())!.look.menu).toEqual([{ label: 'Mine', to: '/mine' }])
+      await db`delete from look_waiting`
+    })
+
+    test('goes on from what its address brought, and the address from it', async () => {
+      const it = oldSite({ posts: [{ id: 1, slug: 'wp-f-hello' }, { id: 7, slug: 'wp-f-gone' }] })
+      await begin(it)
+      expect(await runImport(new Date(0), { get: it.get, copy: it.copy })).toEqual({ processed: 0, waiting: 1 })
+      await expect(send(file)).rejects.toThrow('Another import is running')
+      await stopImport((await importNow())!.id)
+      await endFile(await send(file))
+      await none()
+      expect((await importNow())!.brought).toEqual({ post: 2, page: 1 })
+      await begin(it, ['post'])
+      expect(await run(it)).toEqual({ processed: 1, waiting: 0 })
+      expect((await importNow())!.brought).toEqual({ post: 3, page: 1 })
+      await db`delete from look_waiting`
+    })
+
+    test('what is sent is checked', () => {
+      expect(fileStart.safeParse({ home: 'javascript:alert(1)', name: 'x', menu: [] }).success).toBe(false)
+      expect(fileItems.safeParse([]).success).toBe(false)
+    })
   })
 
   test('addresses: letters, sites in a folder, and those without tidy ones', () => {
