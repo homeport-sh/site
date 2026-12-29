@@ -3,6 +3,7 @@ import { richText } from '@/blocks/rich-text'
 import type { Content } from '@/blocks/spec'
 import { escaped } from '@/lib/as-html'
 import { WP_BLOCK } from './file'
+import { videoPage } from './video'
 
 // A WordPress post's HTML, made into a page's blocks. The rich text field
 // decides what is kept (blocks/rich-text.tsx); this is what has to be done
@@ -35,12 +36,15 @@ export interface Bringing {
   picture: (src: string) => Promise<{ url: string } | { refused: string }>
 }
 
-const VIDEO = /(?:youtube(?:-nocookie)?\.com\/embed\/([\w-]{6,})|player\.vimeo\.com\/video\/(\d+))/
 const BUILT = /\b(?:elementor-(?:element|section|widget)|et_pb_\w+|vc_row|fl-builder-content|brxe-\w+)/
 /** A shortcode whose plugin isn't there to draw it: [contact-form-7 id="1"], [et_pb_row]. Not [sic], nor items[0]. */
 const SHORTCODE = /\[\/?(?:[a-z][\w-]*(?:\s+[\w-]+=(?:"[^"\]]*"|“[^”\]]*”|'[^'\]]*'|[^\s\]"']+))+|[a-z]+(?:_[a-z0-9]+)+|contact-form-7[^\]]*|gallery|caption|playlist)\s*\/?\]/gi
 /** What a browser opens as a file, not as a page. */
 const FILE = /\.(?:jpe?g|png|gif|webp|pdf|docx?|xlsx?|pptx?|odt|csv|zip|epub|mp3|mp4|m4a|mov|wav)$/i
+/** A picture behind an element, in its style. */
+const BEHIND = /\bbackground(?:-image)?\s*:[^;]*?url\(\s*(["']?)(.*?)\1\s*\)/i
+/** Most likely a photo: what is only for show has nothing behind it, which takes a PNG. */
+const PHOTO = /\.(?:jpe?g|webp|avif)$/i
 const AT_ONCE = 3
 
 const counted = (n: number, one: string, more: string) => (n === 0 ? [] : [n === 1 ? one : `${n} ${more}`])
@@ -51,6 +55,9 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
   const pictures: Element[] = []
   const files = new Set<string>()
   const left = new Set<string>()
+  const behind = new Set<string>()
+  /** Something of the page has been met: what is behind it from here on isn't its top. */
+  let begun = false
   const met = { behind: 0, video: 0, embed: 0, form: 0, shortcode: 0, own: 0, long: 0 }
   const absolute = (typed: string) => (typed && URL.canParse(typed, link) ? new URL(typed, link) : null)
   /** A line with a link in it, in place of what can't be shown. */
@@ -59,7 +66,11 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
   /** What a node becomes: itself, something else, or nothing. */
   function become(node: Node, code: boolean): Node[] {
     if (isText(node)) {
-      if (!code) node.value = node.value.replace(SHORTCODE, (it) => (met[it === WP_BLOCK ? 'own' : 'shortcode']++, ''))
+      if (!code) node.value = node.value.replace(SHORTCODE, (it) => {
+          if (!it.startsWith('[/')) met[it === WP_BLOCK ? 'own' : 'shortcode']++
+          return ''
+        })
+      if (node.value.trim()) begun = true
       return [node]
     }
     if (!isElement(node)) return []
@@ -76,14 +87,14 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
       }
       case 'iframe': {
         const to = absolute(attribute(node, 'data-src') || attribute(node, 'data-lazy-src') || attribute(node, 'src'))
-        const found = to?.href.match(VIDEO)
-        if (!found) {
+        const watched = to && videoPage(to.href)
+        if (!watched) {
           const line = instead('Open what was shown here', to)
           met.embed += line.length
           return line
         }
         met.video++
-        return instead('Watch the video', new URL(found[1] ? `https://www.youtube.com/watch?v=${found[1]}` : `https://vimeo.com/${found[2]}`))
+        return instead('Watch the video', new URL(watched))
       }
       case 'video':
       case 'audio': {
@@ -99,6 +110,7 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
         if (attribute(node, 'width') === '1' || attribute(node, 'height') === '1') return []
         set(node, 'src', attribute(node, 'data-src') || attribute(node, 'data-lazy-src') || attribute(node, 'data-orig-src') || attribute(node, 'src'))
         pictures.push(node)
+        begun = true
         return [node]
       }
       case 'ul':
@@ -118,8 +130,16 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
         }
       }
     }
+    const at = absolute(attribute(node, 'style').match(BEHIND)?.[2] ?? '')
+    let top: Node[] = []
+    if (at && /^https?:$/.test(at.protocol)) {
+      if (!begun && PHOTO.test(at.pathname)) top = parseFragment(`<img src="${escaped(at.href)}">`).childNodes.flatMap((it) => become(it, code))
+      else behind.add(nameOf(at))
+    }
+    const video = elementorVideo(node)
     node.childNodes = node.childNodes.flatMap((it) => become(it, code || node.tagName === 'pre' || node.tagName === 'code'))
-    return [node]
+    if (video) node.childNodes.push(...become(video, code))
+    return [...top, node]
   }
   const nodes = root.childNodes.flatMap((node) => become(node, false))
 
@@ -180,9 +200,32 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
       ...counted(met.behind, 'A link goes to a page of the old site that is not here.', 'links go to pages of the old site that are not here.'),
       ...counted(met.long, 'One part was too long and was left out.', 'parts were too long and were left out.'),
       ...(left.size ? [`Pictures not copied: ${some(left)}.`] : []),
+      ...(html.includes('background_background') ? ['What was behind its text, a colour or a picture, did not come over.'] : []),
+      ...(behind.size ? [`Behind the text on the old page, and not here: ${some(behind)}.`] : []),
       ...(files.size ? [`Files still on the old site: ${some(files)}.`] : []),
     ],
   }
+}
+
+const all = (node: Element): Element[] => [node, ...node.childNodes.filter(isElement).flatMap(all)]
+
+/** The video of an Elementor widget that a script puts in the page, or opens over it: the page has only its address. */
+function elementorVideo(node: Element): Node | null {
+  if (!/\belementor-widget-video\b/.test(attribute(node, 'class'))) return null
+  const inside = all(node)
+  if (inside.some((it) => it.tagName === 'iframe' || it.tagName === 'video')) return null
+  const kept = (typed: string): Record<string, unknown> => {
+    try {
+      return JSON.parse(typed) ?? {}
+    } catch {
+      return {}
+    }
+  }
+  const { url } = kept(inside.map((it) => attribute(it, 'data-elementor-lightbox')).find(Boolean) ?? '')
+  const settings = kept(attribute(node, 'data-settings'))
+  const at = [url, settings[settings.video_type === 'vimeo' ? 'vimeo_url' : 'youtube_url']].find((it) => typeof it === 'string' && it)
+  if (typeof at !== 'string') return null
+  return parseFragment(videoPage(at) ? `<iframe src="${escaped(at)}"></iframe>` : `<video src="${escaped(at)}"></video>`).childNodes[0]
 }
 
 function nameOf(url: URL): string {

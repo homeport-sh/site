@@ -81,6 +81,36 @@ describe('a WordPress post as blocks', () => {
     expect(body.replaceAll('|', '')).toBe(words.join(''))
   })
 
+  test('counts what a plugin drew once, not its end too', async () => {
+    expect((await bring('<p>Hi</p>[some_slider id="1"]words[/some_slider]')).notes).toEqual(['Something a plugin drew did not come over.'])
+  })
+
+  test('a photo behind the top of a page is its first picture; one further down is named', async () => {
+    const { body, asked, notes } = await bring(
+      `<section style="color:red;background-image:url('/up/top.jpg')"><h1>Hi</h1></section><div style="background:#fff url(/up/leaf.png) no-repeat"><p>More</p></div><div style="background-image:url(data:image/gif;base64,R0)"><p>End</p></div>`,
+    )
+    expect(asked).toEqual(['https://old.example/up/top.jpg'])
+    expect(body).toBe('<img src="https://bucket.example/top.jpg" alt=""><h2>Hi</h2><p>More</p><p>End</p>')
+    expect(notes).toEqual(['Behind the text on the old page, and not here: leaf.png.'])
+  })
+
+  test('says that something was behind an Elementor page’s parts, when the page doesn’t say what', async () => {
+    const { notes } = await bring(`<div class="elementor-element" data-settings="${Bun.escapeHTML('{"background_background":"classic"}')}"><p>Hi</p></div>`)
+    expect(notes).toEqual(['Made with a page builder: its columns now follow one another.', 'What was behind its text, a colour or a picture, did not come over.'])
+  })
+
+  test('an Elementor video becomes a link, whether it opens over the page or in it', async () => {
+    const widget = (settings: object, inside: string) => `<div class="elementor-element elementor-widget-video" data-settings="${Bun.escapeHTML(JSON.stringify(settings))}"><div class="elementor-wrapper">${inside}</div></div>`
+    const box = Bun.escapeHTML(JSON.stringify({ type: 'video', url: 'https://player.vimeo.com/video/362714970?color&autopause=0' }))
+    const over = await bring(widget({ video_type: 'vimeo' }, `<div data-elementor-lightbox="${box}"><img src="/up/still.jpg"></div>`))
+    expect(over.body).toBe('<img src="https://bucket.example/still.jpg" alt=""><p><a href="https://vimeo.com/362714970">Watch the video</a></p>')
+    expect(over.notes).toContain('A video became a link.')
+    const inside = await bring(widget({ youtube_url: 'https://www.youtube.com/watch?v=XHOmBV4js_E', video_type: 'youtube' }, '<div class="elementor-video"></div>'))
+    expect(inside.body).toBe('<p><a href="https://www.youtube.com/watch?v=XHOmBV4js_E">Watch the video</a></p>')
+    const drawn = await bring(widget({ youtube_url: 'https://youtu.be/XHOmBV4js_E' }, '<iframe src="https://www.youtube.com/embed/XHOmBV4js_E"></iframe>'))
+    expect(drawn.body.match(/Watch the video/g)).toHaveLength(1)
+  })
+
   test('nothing but a script is nothing', async () => {
     expect((await bring('<script>x</script>  ')).blocks).toBe(0)
   })

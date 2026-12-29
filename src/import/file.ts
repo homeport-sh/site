@@ -1,5 +1,7 @@
 import type { Kind } from '@/db/schema'
 import { escaped } from '@/lib/as-html'
+import { built, builders, PLUGIN_BLOCK } from './builders'
+import { videoPage } from './video'
 import type { OldLink } from './wordpress'
 
 // Reads the file WordPress makes under Tools, Export. In the browser of who
@@ -141,10 +143,14 @@ export function readFiles(files: string[]): OldFile {
         const locked = !!is['wp:post_password']
         const html = locked
           ? ''
-          : asShown(text(entry), {
-              block: (ref) => text(byNumber.get(ref) ?? { is: {}, meta: {}, menu: '' }),
-              pictures: (ids) => (ids ? ids.map((id) => byNumber.get(id)) : (attached.get(its) ?? []).map(([, it]) => it)).flatMap((it) => it?.is['wp:attachment_url'] ?? []).filter((url) => PICTURE.test(url)),
-            })
+          : built(
+              text(entry),
+              meta,
+              asShown(text(entry), {
+                block: (ref) => text(byNumber.get(ref) ?? { is: {}, meta: {}, menu: '' }),
+                pictures: (ids) => (ids ? ids.map((id) => byNumber.get(id)) : (attached.get(its) ?? []).map(([, it]) => it)).flatMap((it) => it?.is['wp:attachment_url'] ?? []).filter((url) => PICTURE.test(url)),
+              }),
+            )
         const long = new Blob([html]).size > LONGEST
         return {
           kind,
@@ -244,7 +250,7 @@ export function asShown(kept: string, around: Around, depth = 0): string {
     const { ref } = attributes(json)
     if (name === 'block' && typeof ref === 'number') return depth < 5 ? asShown(around.block(ref), around, depth + 1) : ''
     // drawn when visited: html.ts says it is missing. A plugin's has the plugin's name before it
-    return SILENT.test(name) ? '' : name.includes('/') ? '[plugin_block]' : WP_BLOCK
+    return SILENT.test(name) ? '' : name.includes('/') ? PLUGIN_BLOCK : WP_BLOCK
   })
   const written = BLOCK.test(kept)
   BLOCK.lastIndex = 0
@@ -258,10 +264,10 @@ export function asShown(kept: string, around: Around, depth = 0): string {
 
 const SOURCE = /\b(?:src|mp4|m4v|webm|ogv|mov|mp3|m4a|ogg|wav)=["']?(https?:\/\/[^\s"'\]]+)/i
 
-/** WordPress's own shortcodes, drawn. A plugin's are left for html.ts to say. */
+/** WordPress's own shortcodes and two page builders', drawn. Another plugin's are left for html.ts to say. */
 function shortcodes(text: string, { pictures }: Around): string {
-  const drawn = (urls: string[]) => `\n\n${urls.map((url) => `<figure><img src="${escaped(url)}"></figure>`).join('')}\n\n`
-  return text
+  const drawn = (urls: string[]) => urls.length === 0 ? '' : `\n\n${urls.map((url) => `<figure><img src="${escaped(url)}"></figure>`).join('')}\n\n`
+  return builders(text, (ids) => (/\d/.test(ids) ? drawn(pictures(ids.split(',').map(Number))) : ''))
     .replace(/\[caption\b[^\]]*\]([\s\S]*?)\[\/caption\]/g, (_, inside: string) => {
       const [, picture, words] = inside.match(/^\s*((?:<a\b[^>]*>\s*)?<img\b[^>]*>(?:\s*<\/a>)?)([\s\S]*)$/) ?? ['', '', inside]
       return `\n\n<figure>${picture}<figcaption>${words.trim()}</figcaption></figure>\n\n`
@@ -277,14 +283,10 @@ function shortcodes(text: string, { pictures }: Around): string {
     })
 }
 
-const VIDEO = /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:[^#\s]*&(?:amp;)?)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{6,})|^https?:\/\/(?:www\.)?vimeo\.com\/(\d+)/
-
 /** An address alone on its line is shown as what it leads to. */
 function embeds(text: string): string {
   return text.replace(/^[ \t]*(https?:\/\/[^\s<>"[\]]+)[ \t]*$/gm, (_, url: string) => {
-    const [, youtube, vimeo] = url.match(VIDEO) ?? []
-    if (youtube) return `<iframe src="https://www.youtube.com/embed/${youtube}"></iframe>`
-    if (vimeo) return `<iframe src="https://player.vimeo.com/video/${vimeo}"></iframe>`
+    if (videoPage(url)) return `<iframe src="${url}"></iframe>`
     // typed as HTML has it: & is &amp; there, or plain
     return `<a href="${url}">${url}</a>`
   })
