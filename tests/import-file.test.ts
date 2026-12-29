@@ -132,7 +132,7 @@ describe('a text as WordPress would show it', () => {
     expect(captioned).toMatch(/<figure>\s*(?:<p>)?<a href="\/b"><img src="\/a.jpg"><\/a>[\s\S]*<figcaption>Words<\/figcaption>\s*<\/figure>/)
     expect(asShown('[gallery ids="3,4"]', around)).toMatch(/3\.jpg[\s\S]*4\.jpg/)
     expect(asShown('[gallery]', around)).toContain('/0.jpg')
-    expect(asShown('See\n\nhttps://youtu.be/dQw4w9WgXcQ\n\nend', around)).toContain('youtube.com/embed/dQw4w9WgXcQ')
+    expect(asShown('See\n\nhttps://youtu.be/dQw4w9WgXcQ\n\nend', around)).toContain('<iframe src="https://youtu.be/dQw4w9WgXcQ">')
     expect(asShown('[video mp4="https://old.example/a.mp4"][/video]', around)).toContain('<video src="https://old.example/a.mp4">')
   })
 })
