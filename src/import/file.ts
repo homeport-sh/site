@@ -206,6 +206,13 @@ function menusOf(byNumber: Map<number, Entry>, typed: (type: string) => [number,
     .filter(({ links }) => links.length > 0)
 }
 
+/** Which menu is most likely the site's main one: the first with the most links to the site itself, as a list of social accounts has none. */
+export function likelyMenu({ home, menus }: Pick<OldFile, 'home' | 'menus'>): number {
+  const host = (url: string) => (URL.canParse(url, `${home}/`) ? new URL(url, `${home}/`).host.replace(/^www\./, '') : '')
+  const own = menus.map(({ links }) => links.filter(({ number, url }) => number || host(url) === host(home)).length)
+  return Math.max(0, own.indexOf(Math.max(...own)))
+}
+
 /** <!-- wp:name {"a":1} --> and its end, or one that is all there is: /-->. WordPress writes < and > inside as \u003c and \u003e. */
 const BLOCK = /<!--\s+(\/?)wp:([a-z][\w/-]*)\s+(?:(\{[^<>]*\})\s+)?(\/?)-->/g
 
@@ -224,6 +231,9 @@ interface Around {
   pictures: (ids: number[] | null) => string[]
 }
 
+/** In place of a block WordPress draws itself when a page is visited. */
+export const WP_BLOCK = '[wp_block]'
+
 /** Blocks with nothing to show in a page's own text: its template draws them, or they are only space. */
 const SILENT = /^(?:more|nextpage|spacer|separator|navigation.*|page-list.*|search|site-.*|template-part|post-.*|query.*|comments.*|loginout)$/
 
@@ -233,8 +243,8 @@ export function asShown(kept: string, around: Around, depth = 0): string {
     if (close || !alone) return all
     const { ref } = attributes(json)
     if (name === 'block' && typeof ref === 'number') return depth < 5 ? asShown(around.block(ref), around, depth + 1) : ''
-    // drawn when visited: said to be missing as a plugin's shortcode is
-    return SILENT.test(name) ? '' : '[wp_block]'
+    // drawn when visited: html.ts says it is missing. A plugin's has the plugin's name before it
+    return SILENT.test(name) ? '' : name.includes('/') ? '[plugin_block]' : WP_BLOCK
   })
   const written = BLOCK.test(kept)
   BLOCK.lastIndex = 0

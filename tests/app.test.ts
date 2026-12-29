@@ -1860,6 +1860,7 @@ describe('moving from WordPress', () => {
       expect(await publishBrought(id, 'post')).toBe(1)
       expect(await db`select published, publish_at from pages where slug = 'blog/wp-f-idea'`).toEqual([{ published: false, publish_at: null }])
       expect((await importNow())!.hidden).toBe(1)
+      expect((await (await app.fetch('/admin/import', { headers: signedIn() })).text()).replaceAll('<!-- -->', '')).toContain('1 draft of the old site stays a draft: publish it yourself when it is ready.')
       await db`update pages set published = true where slug = 'blog/wp-f-idea'`
       expect((await importNow())!.hidden).toBe(0)
       await db`delete from look_waiting`
@@ -1885,6 +1886,38 @@ describe('moving from WordPress', () => {
       await begin(it, ['post'])
       expect(await run(it)).toEqual({ processed: 1, waiting: 0 })
       expect((await importNow())!.brought).toEqual({ post: 3, page: 1 })
+      await db`delete from look_waiting`
+    })
+
+    test('what was to be shown later still is, and a menu keeps its links to an empty front page and blog', async () => {
+      await db`delete from look_waiting`
+      const later = '2099-01-01 10:00:00'
+      const linked = (id: number, to: number) => entry({ id, title: `Link ${to}`, order: id, type: 'nav_menu_item', meta: { _menu_item_type: 'post_type', _menu_item_object_id: String(to) }, more: '<category domain="nav_menu" nicename="m"><![CDATA[Main]]></category>' })
+      const id = await send(
+        wxr(
+          entry({ id: 101, slug: 'wp-f-later', status: 'future', date: later }) +
+            entry({ id: 102, slug: 'wp-f-later-page', type: 'page', status: 'future', date: later }) +
+            entry({ id: 103, slug: 'wp-f-now-page', type: 'page' }) +
+            entry({ id: 104, slug: 'front', type: 'page', link: 'http://old.example/', content: '' }) +
+            entry({ id: 105, slug: 'blog', type: 'page', content: '' }) +
+            entry({ id: 106, slug: 'wp-f-empty', type: 'page', content: '' }) +
+            [104, 103, 105, 106].map((to, at) => linked(110 + at, to)).join(''),
+        ),
+      )
+      await endFile(id)
+      await none()
+      await publishBrought(id, 'post')
+      await publishBrought(id, 'page')
+      const of = async (slug: string) => {
+        const [{ published, publish_at, unpublish_at }] = await db`select published, publish_at, unpublish_at from pages where slug = ${slug}`
+        return statusOf({ published, publishAt: publish_at, unpublishAt: unpublish_at })
+      }
+      expect([await of('blog/wp-f-later'), await of('wp-f-later-page'), await of('wp-f-now-page')]).toEqual(['Scheduled', 'Scheduled', 'Live'])
+      expect((await waitingLook())!.look.menu.map(({ label, to }) => [label, to.startsWith('/') ? to : 'a page'])).toEqual([
+        ['Link 104', '/'],
+        ['Link 103', 'a page'],
+        ['Link 105', '/blog'],
+      ])
       await db`delete from look_waiting`
     })
 

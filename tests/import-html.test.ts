@@ -36,6 +36,13 @@ describe('a WordPress post as blocks', () => {
     expect(body).toContain('alt="A"')
   })
 
+  test('a gallery made as a list is its pictures and their captions, not a list', async () => {
+    const picture = (name: string, words = '') => `<li class="blocks-gallery-item"><figure><a href="https://old.example/x/"><img src="/up/${name}.jpg" alt="${name}"></a>${words && `<figcaption class="blocks-gallery-item__caption">${words}</figcaption>`}</figure></li>`
+    const all = '<img src="https://bucket.example/a.jpg" alt="a"><p>One</p><img src="https://bucket.example/b.jpg" alt="b">'
+    expect((await bring(`<figure class="wp-block-gallery columns-3"><ul class="blocks-gallery-grid">${picture('a', 'One')}${picture('b')}</ul></figure>`)).body).toBe(all)
+    expect((await bring(`<ul class="wp-block-gallery columns-3">${picture('a', 'One')}${picture('b')}</ul>`)).body).toBe(all)
+  })
+
   test('says which picture could not be copied, and leaves it where it was', async () => {
     const { body, notes } = await bring('<p>Hi</p><img src="https://old.example/gone.jpg">')
     expect(body).toContain('https://old.example/gone.jpg')

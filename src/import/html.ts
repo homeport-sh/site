@@ -2,6 +2,7 @@ import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes } from 'par
 import { richText } from '@/blocks/rich-text'
 import type { Content } from '@/blocks/spec'
 import { escaped } from '@/lib/as-html'
+import { WP_BLOCK } from './file'
 
 // A WordPress post's HTML, made into a page's blocks. The rich text field
 // decides what is kept (blocks/rich-text.tsx); this is what has to be done
@@ -50,7 +51,7 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
   const pictures: Element[] = []
   const files = new Set<string>()
   const left = new Set<string>()
-  const met = { behind: 0, video: 0, embed: 0, form: 0, shortcode: 0, long: 0 }
+  const met = { behind: 0, video: 0, embed: 0, form: 0, shortcode: 0, own: 0, long: 0 }
   const absolute = (typed: string) => (typed && URL.canParse(typed, link) ? new URL(typed, link) : null)
   /** A line with a link in it, in place of what can't be shown. */
   const instead = (says: string, to: URL | null): Node[] => (to && /^https?:$/.test(to.protocol) ? parseFragment(`<p><a href="${escaped(to.href)}">${says}</a></p>`).childNodes : [])
@@ -58,7 +59,7 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
   /** What a node becomes: itself, something else, or nothing. */
   function become(node: Node, code: boolean): Node[] {
     if (isText(node)) {
-      if (!code) node.value = node.value.replace(SHORTCODE, () => (met.shortcode++, ''))
+      if (!code) node.value = node.value.replace(SHORTCODE, (it) => (met[it === WP_BLOCK ? 'own' : 'shortcode']++, ''))
       return [node]
     }
     if (!isElement(node)) return []
@@ -100,6 +101,10 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
         pictures.push(node)
         return [node]
       }
+      case 'ul':
+        // a gallery, as WordPress's first block editor made one: its pictures, without a list's dots
+        if (/\b(?:blocks-gallery-grid|wp-block-gallery)\b/.test(attribute(node, 'class'))) return node.childNodes.flatMap((it) => (isElement(it) ? it.childNodes.flatMap((inside) => become(inside, code)) : []))
+        break
       case 'a': {
         const to = attribute(node, 'href').startsWith('#') ? null : absolute(attribute(node, 'href'))
         if (to && /^https?:$/.test(to.protocol)) {
@@ -169,6 +174,7 @@ export async function toBlocks(html: string, { link, moved, old, picture }: Brin
       ...(BUILT.test(html) ? ['Made with a page builder: its columns now follow one another.'] : []),
       ...counted(met.form, 'A form did not come over. Add a contact form in its place.', 'forms did not come over. Add a contact form in their place.'),
       ...counted(met.shortcode, 'Something a plugin drew did not come over.', 'things a plugin drew did not come over.'),
+      ...counted(met.own, 'Something WordPress draws itself, such as a list of latest posts, did not come over.', 'things WordPress draws itself, such as a list of latest posts, did not come over.'),
       ...counted(met.video, 'A video became a link.', 'videos became links.'),
       ...counted(met.embed, 'Something shown from another site became a link.', 'things shown from other sites became links.'),
       ...counted(met.behind, 'A link goes to a page of the old site that is not here.', 'links go to pages of the old site that are not here.'),

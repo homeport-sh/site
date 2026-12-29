@@ -377,6 +377,7 @@ async function save(item: ImportItem, old: OldPage, text: Content, notes: string
   const title = upTo(200, old.title) || item.title
   const heading = upTo(HEADING, title)
   const card = old._embedded ? await picture(old._embedded.replace(/^http:/i, 'https:')) : null
+  const date = old.date_gmt ? new Date(`${old.date_gmt}Z`) : null
   const draft: Draft = {
     slug: item.slug,
     title,
@@ -384,7 +385,8 @@ async function save(item: ImportItem, old: OldPage, text: Content, notes: string
     shareImage: card && 'url' in card ? card.url : '',
     css: '',
     published: false,
-    publishAt: item.kind === 'post' && old.date_gmt ? new Date(`${old.date_gmt}Z`) : null,
+    // a page shows no date: it needs one only to wait for
+    publishAt: date && (item.kind === 'post' || date > new Date()) ? date : null,
     content: [{ type: 'hero', props: { id: `hero-${crypto.randomUUID()}`, eyebrow: '', heading, highlight: '', lead: '', align: 'left' } }, ...text],
   }
   const refusal = draftRefusal(draft)
@@ -465,16 +467,24 @@ async function offerLook(
   return !('refused' in saved)
 }
 
-/** The old menu's links to what is here: a page by its id, so the link follows it, or an address. One to a page left on the old site is dropped. */
+/** The old menu's links to what is here: a page by its id, so the link follows it, or an address. The front page and the blog are here even when theirs had no text to bring. One to a page left on the old site is dropped. */
 async function menuHere(it: Import, menu: OldLink[], moved: (url: URL) => string | null, old: (url: URL) => boolean): Promise<SiteLink[]> {
   const made = await database()
     .select({ number: importItems.number, id: pages.id, slug: pages.slug })
     .from(importItems)
     .innerJoin(pages, eq(pages.id, importItems.pageId))
     .where(ofImport(it.id))
+  const numbers = menu.flatMap(({ number }) => number ?? [])
+  const left = await database()
+    .select({ number: importItems.number, link: importItems.link })
+    .from(importItems)
+    .where(and(ofImport(it.id), eq(importItems.kind, 'page'), inArray(importItems.number, numbers)))
   const to = ({ number, url: typed }: OldLink) => {
     const its = number && made.find((page) => page.number === number)
     if (its) return its.id
+    const { link } = left.find((page) => page.number === number) ?? {}
+    const always = link && URL.canParse(link) ? moved(new URL(link)) : null
+    if (always === '/' || always === `/${BLOG}`) return always
     const url = typed && URL.canParse(typed, `${it.home}/`) ? new URL(typed, `${it.home}/`) : null
     if (!url || number) return null
     const at = moved(url)

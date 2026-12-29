@@ -80,7 +80,7 @@ function Over({ now }: { now: Now }) {
           .
         </p>
       )}
-      {now.hidden > 0 && <p>{several(now.hidden, 'draft')} of the old site stay drafts: publish each one yourself when it is ready.</p>}
+      {now.hidden > 0 && <p>{several(now.hidden, 'draft')} of the old site {now.hidden === 1 ? 'stays a draft: publish it yourself when it is ready.' : 'stay drafts: publish each one yourself when it is ready.'}</p>}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {now.state === 'stopped' && <GoOn id={now.id} />}
         {drafts.map((kind) => (
