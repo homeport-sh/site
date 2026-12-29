@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { toBlocks } from '../src/import/html'
-import { asShown, batches, readFiles, Unreadable } from '../src/import/file'
+import { asShown, batches, likelyMenu, readFiles, Unreadable } from '../src/import/file'
 import { entry, wxr } from './wxr'
 
 const nothing = { block: () => '', pictures: () => [] }
@@ -88,6 +88,15 @@ describe('a WordPress export file', () => {
     ])
   })
 
+  test('starts at the menu with the most links to the site itself', () => {
+    const to = (...urls: (number | string)[]) => ({ name: 'x', links: urls.map((url) => (typeof url === 'number' ? { label: 'a', number: url, url: '' } : { label: 'a', number: null, url })) })
+    const of = (...menus: ReturnType<typeof to>[]) => likelyMenu({ home: 'https://old.example', menus })
+    const social = to('https://a.example/', 'https://b.example/', 'https://c.example/')
+    expect(of(social, to(1), to(1, '/two', 'http://www.old.example/three/'), to(1, 2, 3))).toBe(2)
+    expect(of(social)).toBe(0)
+    expect(of()).toBe(0)
+  })
+
   test('is sent in parts no larger than an action takes', () => {
     const one = readFiles([wxr(entry({ id: 1 }))]).items[0]
     const of = (n: number, size: number) => Array.from({ length: n }, () => ({ ...one, html: 'x'.repeat(size) }))
@@ -110,6 +119,9 @@ describe('a text as WordPress would show it', () => {
     const { content, notes } = await toBlocks(shown, { link: 'https://old.example/a/', moved: () => null, old: () => false, picture: async () => ({ refused: '' }) })
     expect((content[0].props as { body?: string }).body).toBe('<p>Hi</p><p>Shared</p>')
     expect(notes).toEqual(['Something a plugin drew did not come over.'])
+    // one WordPress draws itself is not a plugin's
+    const own = await toBlocks(asShown('<!-- wp:latest-posts /--><!-- wp:tag-cloud /-->', nothing), { link: 'https://old.example/a/', moved: () => null, old: () => false, picture: async () => ({ refused: '' }) })
+    expect(own.notes).toEqual(['2 things WordPress draws itself, such as a list of latest posts, did not come over.'])
     // one that has itself inside ends
     expect(asShown('<!-- wp:block {"ref":5} /-->', { ...nothing, block: () => '<!-- wp:block {"ref":5} /-->' })).toBe('')
   })

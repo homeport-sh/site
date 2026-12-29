@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { ActionResult } from '@rsc-kit/core/action'
 import { refresh } from '@rsc-kit/core/router'
 import type { Kind } from '@/db/schema'
-import { batches, readFiles, Unreadable, type OldFile } from '@/import/file'
+import { batches, likelyMenu, readFiles, Unreadable, type OldFile } from '@/import/file'
 import { several } from '@/lib/several'
 import { closeFile, openFile, sendItems } from '@/server/import'
 import { mainButton, Said } from './page-actions'
@@ -33,7 +33,9 @@ export function FromFile() {
     setMenu(0)
     if (chosen.length === 0) return
     try {
-      setFile(readFiles(await Promise.all(chosen.map((it) => it.text()))))
+      const read = readFiles(await Promise.all(chosen.map((it) => it.text())))
+      setFile(read)
+      setMenu(likelyMenu(read))
     } catch (error) {
       setSaid(error instanceof Unreadable ? error.message : 'This file could not be read.')
     }
